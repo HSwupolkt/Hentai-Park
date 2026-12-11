@@ -25,7 +25,7 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 
 @Composable
-private fun SitePhoneTile(title: String, detail: String? = null, modifier: Modifier = Modifier,
+internal fun SitePhoneTile(title: String, detail: String? = null, modifier: Modifier = Modifier,
                           minHeight: Dp = if(detail==null) 56.dp else 64.dp,
                           detailMaxLines: Int = Int.MAX_VALUE, titleWeight: FontWeight = FontWeight.Normal, endInset: Dp=16.dp,
                           leading: @Composable () -> Unit, trailing: (@Composable () -> Unit)? = null) {
@@ -43,9 +43,10 @@ private fun SitePhoneTile(title: String, detail: String? = null, modifier: Modif
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review: (List<uniffi.park_ffi.PluginChange>) -> Unit, leave: () -> Unit) {
+internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review: (List<uniffi.park_ffi.PluginChange>) -> Unit,
+                           initialTab: Int = 0, leave: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
@@ -63,6 +64,7 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
     var updateNotice by remember { mutableStateOf<String?>(null) }
+    var tab by rememberSaveable { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     val domains = remember(prefs.domainOrder) { uniffi.park_ffi.discoveryDomains(prefs.domainOrder, "all", "all") }
     fun identity(site: JSONObject) = site.getString("key") to
         site.optString("sha256").ifEmpty { site.optString("installGeneration", site.optString("version")) }
@@ -81,7 +83,13 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
             catch (_: Exception) { /* 无法加载的站点保留在全部列表中。 */ }
         }
     }
-    val visibleSites = if (category == null) sites else sites.filter { (info(it)?.optString("category") ?: "other") == category }
+    val builtinSites = sites.filter { !isThirdPartySite(it.optString("origin", "builtin")) }
+    val thirdPartySites = sites.filter { isThirdPartySite(it.optString("origin", "builtin")) }
+    val listSites = when (tab) {
+        0 -> if (category == null) sites else sites.filter { (info(it)?.optString("category") ?: "other") == category }
+        1 -> builtinSites
+        else -> thirdPartySites
+    }
     val order = prefs.displayOrder
     LaunchedEffect(revision) {
         try {
@@ -109,6 +117,21 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
         val after = sites.indexOfFirst { it.getString("key")==destination }
         if (before == after || before < 0 || after < 0) return
         write { sourceCall(context,prefs.proxy) { s,r -> s.movePlugin(id,destination,after > before,r) } }
+    }
+    val checkUpdates: () -> Unit = {
+        if (!checking) {
+            checking = true
+            updateNotice = null
+            scope.launch {
+                try {
+                    val (changes, notice) = checkOfficialPlugins(context, prefs)
+                    updateNotice = notice
+                    if (changes.isNotEmpty()) review(changes)
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { updateNotice = "无法检查官方插件更新，请检查网络后重试" }
+                finally { checking = false }
+            }
+        }
     }
     selected?.let { id ->
         val site = sites.firstOrNull { it.getString("key") == id }
@@ -143,11 +166,21 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
         } else Row(verticalAlignment=Alignment.CenterVertically) {
             TextButton(onClick=leave) { Text(prefs.tr("返回")) }
             Text(prefs.tr("站点管理"),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
-            TextButton(enabled=!saving && probe==null,onClick=manage){ Text(prefs.tr("添加站点")) }
+            TextButton(enabled=!saving && probe==null && tab==0,onClick=manage){ Text(prefs.tr("添加站点")) }
+        }
+        PrimaryTabRow(selectedTabIndex=tab, modifier=Modifier.fillMaxWidth()) {
+            listOf("全部站点","内置站点","第三方站点").forEachIndexed { index,label ->
+                Tab(selected=tab==index,onClick={ tab=index },text={ Text(prefs.tr(label)) })
+            }
         }
         if (failed) Failure("站点加载失败，请重试",prefs::tr) { failed=false; revision++ }
+        if (tab == 2) {
+            ThirdPartySitesPage(prefs, thirdPartySites, onOpenSite = { selected = it }, onChanged = { revision++ },
+                modifier = Modifier.weight(1f))
+        } else {
         LazyColumn(state=list, modifier=Modifier.weight(1f).widthIn(max=760.dp).fillMaxWidth(),
             horizontalAlignment=Alignment.Start, contentPadding=if(phone) PaddingValues(top=8.dp,bottom=96.dp) else PaddingValues(bottom=64.dp)) {
+            if (tab == 0) {
             item { Column(if(phone) Modifier.fillMaxWidth().padding(horizontal=16.dp) else Modifier) {
                 if (phone) {
                     Spacer(Modifier.height(12.dp))
@@ -222,19 +255,7 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
                             catch (_: Exception) { updateNotice="保存失败，请重试" }
                         }
                     }) })
-                OutlinedButton(enabled=!checking,onClick={
-                    checking=true
-                    updateNotice=null
-                    scope.launch {
-                        try {
-                            val (changes, notice) = checkOfficialPlugins(context,prefs)
-                            updateNotice=notice
-                            if (changes.isNotEmpty()) review(changes)
-                        } catch (e: CancellationException) { throw e }
-                        catch (_: Exception) { updateNotice="无法检查官方插件更新，请检查网络后重试" }
-                        finally { checking=false }
-                    }
-                }) { Text(prefs.tr(if (checking) "正在检查官方站点更新…" else "立即检查更新")) }
+                OutlinedButton(enabled=!checking,onClick=checkUpdates) { Text(prefs.tr(if (checking) "正在检查官方站点更新…" else "立即检查更新")) }
                 updateNotice?.let { Text(prefs.tr(it)) }
             } }
             item { Column(if(phone) Modifier.fillMaxWidth().padding(horizontal=16.dp) else Modifier) {
@@ -245,7 +266,24 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
                 }
                 Text(prefs.tr("拖动修改保存的站点顺序。测速只临时调整显示，恢复原显示顺序后按此排列。"),style=MaterialTheme.typography.bodySmall)
             } }
-            itemsIndexed(visibleSites,key={_,site->site.getString("key")}) { i,site ->
+            } else {
+            item { Column(if(phone) Modifier.fillMaxWidth().padding(horizontal=16.dp) else Modifier) {
+                if(phone) Spacer(Modifier.height(12.dp))
+                Text(prefs.tr("内置站点"),modifier=if(phone) Modifier.padding(start=4.dp,top=8.dp,bottom=8.dp) else Modifier,
+                    style=if(phone) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium)
+                Text(prefs.tr("内置站点随应用更新提供，可停用或恢复内置版本。"),style=MaterialTheme.typography.bodyMedium)
+                FlowRow(Modifier.padding(top=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    TextButton(enabled=!saving && probe==null && builtinSites.isNotEmpty(),onClick={ confirmReset=true }) {
+                        Text(prefs.tr("恢复站点默认顺序"))
+                    }
+                    TextButton(enabled=!checking,onClick=checkUpdates) {
+                        Text(prefs.tr(if (checking) "正在检查官方站点更新…" else "检查更新"))
+                    }
+                }
+                updateNotice?.let { Text(prefs.tr(it)) }
+            } }
+            }
+            itemsIndexed(listSites,key={_,site->site.getString("key")}) { i,site ->
                 val id=site.getString("key")
                 val identity = identity(site)
                 LaunchedEffect(identity) {
@@ -285,8 +323,8 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
                     }
                     val openSite=Modifier.clickable(enabled=!saving && probe==null) { selected=id }.semantics {
                         customActions = buildList {
-                            if (i>0) add(CustomAccessibilityAction(prefs.tr("上移")) { move(id,visibleSites[i-1].getString("key")); true })
-                            if (i+1<visibleSites.size) add(CustomAccessibilityAction(prefs.tr("下移")) { move(id,visibleSites[i+1].getString("key")); true })
+                            if (i>0) add(CustomAccessibilityAction(prefs.tr("上移")) { move(id,listSites[i-1].getString("key")); true })
+                            if (i+1<listSites.size) add(CustomAccessibilityAction(prefs.tr("下移")) { move(id,listSites[i+1].getString("key")); true })
                         }
                     }
                     if(phone) SitePhoneTile(name,subtitle,modifier=openSite,minHeight=64.dp,detailMaxLines=2,endInset=12.dp,
@@ -296,8 +334,9 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
                 }
             }
         }
+        }
     }
-    if (phone) {
+    if (phone && tab == 0) {
         val canAdd = !saving && probe == null
         Surface(onClick=manage,enabled=canAdd,
             modifier=Modifier.align(Alignment.BottomEnd).padding(16.dp),

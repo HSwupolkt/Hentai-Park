@@ -2086,5 +2086,17 @@
   "移除任务（保留文件）": "Quitar tarea (conservar archivo)",
   "解压密码": "Contraseña del archivo",
   "重新下载": "Descargar de nuevo",
-  "链接 {number}": "Enlace {number}"
+  "链接 {number}": "Enlace {number}",
+  "站点分类": "Categorías de sitios",
+  "内置站点": "Sitios integrados",
+  "第三方站点": "Sitios de terceros",
+  "内置站点随应用更新提供，可停用或恢复内置版本。": "Los sitios integrados se incluyen con las actualizaciones de la app; puedes desactivarlos o restaurar la versión integrada.",
+  "添加第三方站点": "Añadir sitio de terceros",
+  "第三方站点由各自的作者独立发布和维护。安装前请核对来源与校验值。": "Los sitios de terceros los publican y mantienen sus autores de forma independiente. Verifica el origen y la suma de comprobación antes de instalar.",
+  "站点脚本或索引地址": "URL del script o índice del sitio",
+  "正在读取第三方站点…": "Leyendo sitio de terceros…",
+  "已验证脚本校验值，请核对来源与权限后安装。": "Suma de comprobación verificada; revisa el origen y los permisos antes de instalar.",
+  "站点已安装": "Sitio instalado",
+  "站点已更新": "Sitio actualizado",
+  "已是最新版本": "Ya está actualizado"
 }

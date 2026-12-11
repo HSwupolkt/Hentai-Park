@@ -85,6 +85,20 @@ export type Source = {
   error?: string;
 };
 
+export type SourcePackagePreview = {
+  candidateId: string;
+  source: string;
+  manifest: Record<string, unknown>;
+  version: string;
+  sha256: string;
+  url: string;
+  expiresAt: number;
+  currentVersion: string | null;
+  currentSha256: string | null;
+  permissions: { added: string[]; removed: string[] };
+  official: boolean;
+};
+
 export type VoiceNodeType = 'directory' | 'audio' | 'video' | 'subtitle' | 'image' | 'script' | 'other';
 export type MediaTokenRequest = { source: string; resourceKey: string; authorizationId: string; directUrl?: string };
 
@@ -619,6 +633,30 @@ export const api = {
   sources: (params: { limit?: number; cursor?: string } = {}) =>
     sharedGet<ApiEnvelope<Source>>('/api/v1/sources' + query(params)),
   source: (source: string, signal?: AbortSignal) => request<Source>('/api/v1/sources/' + enc(source), { signal }),
+  sourcePackagePreview: (url: string, sha256?: string) =>
+    request<SourcePackagePreview>('/api/v1/source-packages/preview', {
+      method: 'POST',
+      body: JSON.stringify({ url, ...(sha256 ? { sha256 } : {}) }),
+    }),
+  checkSourceUpdate: (source: string, sha256?: string) =>
+    request<SourcePackagePreview>('/api/v1/sources/' + enc(source) + '/check-update', {
+      method: 'POST',
+      body: JSON.stringify({ ...(sha256 ? { sha256 } : {}) }),
+    }),
+  installSourcePackage: (preview: SourcePackagePreview) =>
+    request<{ status: string }>('/api/v1/source-packages/install', {
+      method: 'POST',
+      body: JSON.stringify({
+        source: preview.source,
+        candidateId: preview.candidateId,
+        expectedSha256: preview.sha256,
+        expectedVersion: preview.version,
+        expectedCurrentVersion: preview.currentVersion,
+        expectedCurrentSha256: preview.currentSha256,
+        confirmed: true,
+        requestKey: requestKey(),
+      }),
+    }),
   uninstallSource: (source: string) =>
     request<{ removed: boolean }>('/api/v1/sources/' + enc(source), {
       method: 'DELETE',

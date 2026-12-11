@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { AdaptiveSheet, StatusMessage, confirmAction, showToast } from '@hentai-park/design-system';
+import { AdaptiveSheet, SegmentedTabs, StatusMessage, confirmAction, showToast } from '@hentai-park/design-system';
 import { workIdentityKey } from '@hentai-park/domain-model';
-import { allPages, api, type ApiWork, type Source } from '../api.js';
+import { allPages, api, type ApiWork, type Source, type SourcePackagePreview } from '../api.js';
 import { navigateClick } from '../app/app-context.js';
 import { ContentShelf, categoryLabels } from '../browse-ui.js';
 import { pluginText, t } from '../i18n.js';
@@ -789,6 +789,118 @@ function SourceFilterFields({
   );
 }
 
+function ThirdPartyInstaller({ onInstalled }: { onInstalled: () => void }) {
+  const [url, setUrl] = useState('');
+  const [digest, setDigest] = useState('');
+  const [preview, setPreview] = useState<SourcePackagePreview>();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const inspect = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setNotice(t('正在读取第三方站点…'));
+    try {
+      const value = await api.sourcePackagePreview(url.trim(), digest.trim() || undefined);
+      setPreview(value);
+      setNotice(t('已验证脚本校验值，请核对来源与权限后安装。'));
+    } catch (error) {
+      setNotice(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const install = async () => {
+    if (!preview || busy) return;
+    const updating = preview.currentVersion !== null;
+    setBusy(true);
+    setNotice(t('正在安装…'));
+    try {
+      const result = await api.installSourcePackage(preview);
+      if (result.status !== 'completed') throw new Error(t('服务端未确认安装完成'));
+      setPreview(undefined);
+      setUrl('');
+      setDigest('');
+      setNotice(t(updating ? '站点已更新' : '站点已安装'));
+      showToast(t(updating ? '站点已更新' : '站点已安装'), 'success');
+      onInstalled();
+    } catch (error) {
+      setNotice(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const review: ReviewSource | undefined = preview
+    ? {
+        source: preview.source,
+        enabled: preview.currentVersion !== null,
+        installed: preview.currentVersion !== null,
+        version: preview.currentVersion ?? undefined,
+        manifest: preview.manifest,
+        candidate: {
+          manifest: preview.manifest,
+          version: preview.version,
+          sha256: preview.sha256,
+          permissions: preview.permissions,
+        },
+      }
+    : undefined;
+  return (
+    <details className="browse-tools" open>
+      <summary>{t('添加第三方站点')}</summary>
+      <p>{t('第三方站点由各自的作者独立发布和维护。安装前请核对来源与校验值。')}</p>
+      <form className="form-row" onSubmit={(event) => void inspect(event)}>
+        <label>
+          {t('站点脚本或索引地址')}
+          <input
+            type="url"
+            required
+            value={url}
+            disabled={busy}
+            placeholder="https://example.com/source.js"
+            onChange={(event) => {
+              setUrl(event.target.value);
+              setPreview(undefined);
+            }}
+          />
+        </label>
+        <label>
+          SHA-256
+          <input
+            pattern="[a-fA-F0-9]{64}"
+            value={digest}
+            disabled={busy}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => {
+              setDigest(event.target.value);
+              setPreview(undefined);
+            }}
+          />
+        </label>
+        <button className="primary-link" disabled={busy || !url.trim()}>
+          {t('校验并预览脚本')}
+        </button>
+      </form>
+      {notice ? <p role="status">{notice}</p> : null}
+      {review ? (
+        <SourcePackageReview
+          item={review}
+          action={preview?.currentVersion === null ? 'install' : 'update'}
+          busy={busy}
+          onConfirm={() => void install()}
+          onCancel={() => {
+            setPreview(undefined);
+            setNotice(t('已取消安装，未提交安装请求'));
+          }}
+        />
+      ) : null}
+    </details>
+  );
+}
+
+type SourceTab = 'all' | 'builtin' | 'thirdparty';
+
 export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
   const version = useServerVersion();
   const state = useAsync(() => allPages(api.sources), [version], undefined, { cacheKey: 'source-catalog' });
@@ -796,6 +908,8 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState<ReviewSource>();
+  const [tab, setTab] = useState<SourceTab>('all');
+  const [updateReview, setUpdateReview] = useState<{ preview: SourcePackagePreview; item: Source }>();
 
   const prepare = async (event: FormEvent) => {
     event.preventDefault();
@@ -859,31 +973,103 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
     }
   };
 
+  const toggle = async (item: Source) => {
+    if (busy) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      await api.sourceAction(item.source, 'enable', { enabled: !item.enabled });
+      showToast(item.enabled ? t('已停用') : t('已启用'), 'success');
+      window.dispatchEvent(new Event('hp:invalidate'));
+    } catch (err) {
+      setMessage(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const checkUpdate = async (item: Source) => {
+    if (busy) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const preview = await api.checkSourceUpdate(item.source);
+      if (preview.currentVersion === preview.version && preview.currentSha256 === preview.sha256) {
+        showToast(t('已是最新版本'), 'success');
+        return;
+      }
+      setUpdateReview({ preview, item });
+    } catch (err) {
+      setMessage(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const installUpdate = async () => {
+    if (!updateReview || busy) return;
+    setBusy(true);
+    setMessage(t('正在安装…'));
+    try {
+      const result = await api.installSourcePackage(updateReview.preview);
+      if (result.status !== 'completed') throw new Error(t('服务端未确认安装完成'));
+      setUpdateReview(undefined);
+      showToast(t('站点已更新'), 'success');
+      window.dispatchEvent(new Event('hp:invalidate'));
+    } catch (err) {
+      setMessage(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const builtin = state.data?.filter((item) => item.custom !== true) ?? [];
+  const thirdParty = state.data?.filter((item) => item.custom === true) ?? [];
+  const visible = tab === 'builtin' ? builtin : tab === 'thirdparty' ? thirdParty : state.data ?? [];
+
   return (
     <>
       <PageHeader title={t('站点')} description={t('安装包、权限与版本由服务端索引校验。')} />
+      <SegmentedTabs
+        ariaLabel={t('站点分类')}
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: 'all', label: t('全部站点'), badge: state.data?.length || undefined },
+          { value: 'builtin', label: t('内置站点'), badge: builtin.length || undefined },
+          { value: 'thirdparty', label: t('第三方站点'), badge: thirdParty.length || undefined },
+        ]}
+      />
       <MaintenanceStatus />
-      <SourcePackageControls onInstalled={() => window.dispatchEvent(new Event('hp:invalidate'))} />
-      <details className="browse-tools">
-        <summary>{t('安装站点标识')}</summary>
-        <form className="form-row" onSubmit={(e) => void prepare(e)}>
-          <input
-            aria-label={t('安装站点标识')}
-            disabled={busy}
-            value={source}
-            onChange={(event) => {
-              setSource(event.target.value);
-              setReview(undefined);
-            }}
-            required
-            placeholder={t('官方索引中的站点标识')}
-          />
-          <button className="primary-link" disabled={busy || !source.trim()}>
-            {t('安装站点')}
-          </button>
-        </form>
-      </details>
-      {review ? (
+      {tab === 'all' ? (
+        <>
+          <SourcePackageControls onInstalled={() => window.dispatchEvent(new Event('hp:invalidate'))} />
+          <details className="browse-tools">
+            <summary>{t('安装站点标识')}</summary>
+            <form className="form-row" onSubmit={(e) => void prepare(e)}>
+              <input
+                aria-label={t('安装站点标识')}
+                disabled={busy}
+                value={source}
+                onChange={(event) => {
+                  setSource(event.target.value);
+                  setReview(undefined);
+                }}
+                required
+                placeholder={t('官方索引中的站点标识')}
+              />
+              <button className="primary-link" disabled={busy || !source.trim()}>
+                {t('安装站点')}
+              </button>
+            </form>
+          </details>
+        </>
+      ) : null}
+      {tab === 'builtin' ? <p className="page-note">{t('内置站点随应用更新提供，可停用或恢复内置版本。')}</p> : null}
+      {tab === 'thirdparty' ? (
+        <ThirdPartyInstaller onInstalled={() => window.dispatchEvent(new Event('hp:invalidate'))} />
+      ) : null}
+      {review && tab === 'all' ? (
         <SourcePackageReview
           item={review}
           action="install"
@@ -895,10 +1081,37 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
           }}
         />
       ) : null}
+      {updateReview && tab === 'thirdparty' ? (
+        <SourcePackageReview
+          item={{
+            ...updateReview.item,
+            installed: true,
+            version: updateReview.preview.currentVersion ?? undefined,
+            manifest: updateReview.preview.manifest,
+            candidate: {
+              manifest: updateReview.preview.manifest,
+              version: updateReview.preview.version,
+              sha256: updateReview.preview.sha256,
+              permissions: updateReview.preview.permissions,
+            },
+          }}
+          action={updateReview.preview.currentVersion === null ? 'install' : 'update'}
+          busy={busy}
+          onConfirm={() => void installUpdate()}
+          onCancel={() => {
+            setUpdateReview(undefined);
+            setMessage(t('已取消审阅，未提交安装或更新请求'));
+          }}
+        />
+      ) : null}
       {message ? <p role="status">{message}</p> : null}
-      <StateView loading={state.loading} error={state.error} empty={!state.loading && !state.error && !state.data?.length}>
+      <StateView
+        loading={state.loading}
+        error={state.error}
+        empty={!state.loading && !state.error && !visible.length}
+      >
         <ul className="chapter-list">
-          {state.data?.map((item) => {
+          {visible.map((item) => {
             const href = '/source/' + encodeURIComponent(item.source);
             const name = String(item.manifest?.name ?? item.source);
             return (
@@ -911,6 +1124,16 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
                     {item.installed === false ? t('未安装') : item.enabled ? t('已启用') : t('已停用')} ·{' '}
                     {String(item.manifest?.version ?? '')}
                   </span>
+                  {item.installed !== false ? (
+                    <button type="button" className="chip" disabled={busy} onClick={() => void toggle(item)}>
+                      {item.enabled ? t('停用站点') : t('启用站点')}
+                    </button>
+                  ) : null}
+                  {tab === 'thirdparty' && item.installed !== false ? (
+                    <button type="button" className="chip" disabled={busy} onClick={() => void checkUpdate(item)}>
+                      {t('检查更新')}
+                    </button>
+                  ) : null}
                   {item.installed !== false ? (
                     <button
                       type="button"

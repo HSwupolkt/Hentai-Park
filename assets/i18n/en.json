@@ -2151,5 +2151,18 @@
   "更新列表": "Update playlist",
   "保存失败": "Could not save",
   "内容分类": "Content classification",
-  "已读章节": "Read chapters"
+  "已读章节": "Read chapters",
+  "第三方站点由各自的作者独立发布和维护。安装前请核对来源与校验值。": "Third-party sites are published and maintained independently by their authors. Verify the source and checksum before installing.",
+  "还没有第三方站点": "No third-party sites yet",
+  "通过链接或文件安装站点；安装前会显示脚本来源与校验值。": "Install a site from a link or file; the script source and checksum are shown before installation.",
+  "添加第三方站点": "Add third-party site",
+  "从链接添加": "Add from link",
+  "从文件添加": "Add from file",
+  "填写 .js 脚本或 .json 索引地址": "Enter a .js script or .json index URL",
+  "内置站点随应用更新提供，可停用或恢复内置版本。": "Built-in sites ship with app updates; you can disable them or restore the bundled version.",
+  "站点已安装": "Site installed",
+  "站点已更新": "Site updated",
+  "站点已卸载": "Site uninstalled",
+  "从链接或文件添加": "Add from link or file",
+  "选择站点": "Select site"
 }

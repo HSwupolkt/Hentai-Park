@@ -2151,5 +2151,18 @@
   "更新列表": "Actualizar lista",
   "保存失败": "No se pudo guardar",
   "内容分类": "Clasificación de contenidos",
-  "已读章节": "Capítulos leídos"
+  "已读章节": "Capítulos leídos",
+  "第三方站点由各自的作者独立发布和维护。安装前请核对来源与校验值。": "Los sitios de terceros los publican y mantienen sus autores de forma independiente. Verifica el origen y la suma de comprobación antes de instalar.",
+  "还没有第三方站点": "Aún no hay sitios de terceros",
+  "通过链接或文件安装站点；安装前会显示脚本来源与校验值。": "Instala un sitio desde un enlace o archivo; antes de instalar se muestran el origen del script y la suma de comprobación.",
+  "添加第三方站点": "Añadir sitio de terceros",
+  "从链接添加": "Añadir desde enlace",
+  "从文件添加": "Añadir desde archivo",
+  "填写 .js 脚本或 .json 索引地址": "Introduce una URL de script .js o de índice .json",
+  "内置站点随应用更新提供，可停用或恢复内置版本。": "Los sitios integrados se incluyen con las actualizaciones de la app; puedes desactivarlos o restaurar la versión integrada.",
+  "站点已安装": "Sitio instalado",
+  "站点已更新": "Sitio actualizado",
+  "站点已卸载": "Sitio desinstalado",
+  "从链接或文件添加": "Añadir desde enlace o archivo",
+  "选择站点": "Seleccionar sitio"
 }

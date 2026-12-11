@@ -2086,5 +2086,17 @@
   "移除任务（保留文件）": "Remove task (keep file)",
   "解压密码": "Archive password",
   "重新下载": "Download again",
-  "链接 {number}": "Link {number}"
+  "链接 {number}": "Link {number}",
+  "站点分类": "Site categories",
+  "内置站点": "Built-in sites",
+  "第三方站点": "Third-party sites",
+  "内置站点随应用更新提供，可停用或恢复内置版本。": "Built-in sites ship with app updates; you can disable them or restore the bundled version.",
+  "添加第三方站点": "Add third-party site",
+  "第三方站点由各自的作者独立发布和维护。安装前请核对来源与校验值。": "Third-party sites are published and maintained independently by their authors. Verify the source and checksum before installing.",
+  "站点脚本或索引地址": "Site script or index URL",
+  "正在读取第三方站点…": "Reading third-party site…",
+  "已验证脚本校验值，请核对来源与权限后安装。": "Script checksum verified; review the source and permissions before installing.",
+  "站点已安装": "Site installed",
+  "站点已更新": "Site updated",
+  "已是最新版本": "Already up to date"
 }
