@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { AdaptiveSheet, StatusMessage, confirmAction, showToast } from '@hentai-park/design-system';
+import { AdaptiveSheet, SegmentedTabs, StatusMessage, confirmAction, showToast } from '@hentai-park/design-system';
 import { workIdentityKey } from '@hentai-park/domain-model';
 import { allPages, api, type ApiWork, type Source } from '../api.js';
 import { navigateClick } from '../app/app-context.js';
@@ -796,6 +796,7 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState<ReviewSource>();
+  const [tab, setTab] = useState<'all' | 'builtin' | 'thirdparty'>('all');
 
   const prepare = async (event: FormEvent) => {
     event.preventDefault();
@@ -859,10 +860,24 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
     }
   };
 
+  const items = state.data?.filter((item) =>
+    tab === 'thirdparty' ? item.custom === true : tab === 'builtin' ? item.custom !== true : true,
+  );
+
   return (
     <>
       <PageHeader title={t('站点')} description={t('安装包、权限与版本由服务端索引校验。')} />
       <MaintenanceStatus />
+      <SegmentedTabs
+        ariaLabel={t('站点')}
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: 'all', label: t('全部站点') },
+          { value: 'builtin', label: t('内置站点') },
+          { value: 'thirdparty', label: t('第三方站点') },
+        ]}
+      />
       <SourcePackageControls onInstalled={() => window.dispatchEvent(new Event('hp:invalidate'))} />
       <details className="browse-tools">
         <summary>{t('安装站点标识')}</summary>
@@ -896,9 +911,9 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
         />
       ) : null}
       {message ? <p role="status">{message}</p> : null}
-      <StateView loading={state.loading} error={state.error} empty={!state.loading && !state.error && !state.data?.length}>
+      <StateView loading={state.loading} error={state.error} empty={!state.loading && !state.error && !items?.length}>
         <ul className="chapter-list">
-          {state.data?.map((item) => {
+          {items?.map((item) => {
             const href = '/source/' + encodeURIComponent(item.source);
             const name = String(item.manifest?.name ?? item.source);
             return (

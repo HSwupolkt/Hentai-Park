@@ -26,8 +26,30 @@ class SourceManagePage extends StatefulWidget {
   State<SourceManagePage> createState() => _SourceManagePageState();
 }
 
-class _SourceManagePageState extends State<SourceManagePage> {
+class _SourceManagePageState extends State<SourceManagePage>
+    with SingleTickerProviderStateMixin {
   SourceCategory? _category;
+  late final TabController _tabs;
+  int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 3, vsync: this);
+    _tabs.addListener(_onTabChanged);
+  }
+
+  void _onTabChanged() {
+    if (!mounted || _tabs.index == _tab) return;
+    setState(() => _tab = _tabs.index);
+  }
+
+  @override
+  void dispose() {
+    _tabs.removeListener(_onTabChanged);
+    _tabs.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +57,17 @@ class _SourceManagePageState extends State<SourceManagePage> {
     final settings = AppSettings.instance;
     final updates = widget.updater ?? SourceUpdater.instance;
     return Scaffold(
-      appBar: AppBar(title: Text(tr('站点管理'))),
+      appBar: AppBar(
+        title: Text(tr('站点管理')),
+        bottom: TabBar(
+          controller: _tabs,
+          tabs: [
+            Tab(text: tr('全部站点')),
+            Tab(text: tr('内置站点')),
+            Tab(text: tr('第三方站点')),
+          ],
+        ),
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _install(context),
         icon: const Icon(Icons.add_rounded),
@@ -46,9 +78,14 @@ class _SourceManagePageState extends State<SourceManagePage> {
           listenable: Listenable.merge([sm, settings, updates]),
           builder: (context, _) {
             final all = sm.all;
+            final scoped = switch (_tab) {
+              1 => all.where((s) => s.origin != 'url'),
+              2 => all.where((s) => s.origin == 'url'),
+              _ => all.where((_) => true),
+            };
             final list = _category == null
-                ? all
-                : all
+                ? scoped.toList()
+                : scoped
                       .where(
                         (s) =>
                             (s.manifest?.category ?? SourceCategory.other) ==
