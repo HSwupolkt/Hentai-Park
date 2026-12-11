@@ -1,0 +1,86 @@
+name: Publish third-party sites release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download and verify artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -L --fail --retry 5 --retry-delay 5 -o "$RUNNER_TEMP/source.zip" "https://aka.doubaocdn.com/s/TRJ3d3OMY5"
+          echo "7c0e63b985e5293689c01d9da803600b060005a4e609ad1a1fa50267854aebb9  $RUNNER_TEMP/source.zip" | sha256sum -c -
+          curl -L --fail --retry 5 --retry-delay 5 -o "$RUNNER_TEMP/app.apk" "https://aka.doubaocdn.com/s/kV5mZ3XTD3"
+          echo "8cabc6274ae2bbf174b3f73fc0dec2f5dd5a7d83788fcd8767be963480c1297c  $RUNNER_TEMP/app.apk" | sha256sum -c -
+          curl -L --fail --retry 5 --retry-delay 5 -o "$RUNNER_TEMP/feature.patch" "https://aka.doubaocdn.com/s/KAlcdSxjY6"
+          echo "1e162331cf7be3fdddfef00aab21812c3f2bdbd8fac1e98cb2719dd27b916150  $RUNNER_TEMP/feature.patch" | sha256sum -c -
+
+      - name: Publish full source to feature branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B feature/third-party-sites
+          unzip -o "$RUNNER_TEMP/source.zip" -d .
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "feat(sites): add built-in and third-party site management"
+          fi
+          git push --force origin feature/third-party-sites
+
+      - name: Create or update release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="v0.16.1-third-party-sites"
+          APK="$RUNNER_TEMP/HentaiPark-第三方站点管理-arm64-debug.apk"
+          SRC="$RUNNER_TEMP/HentaiPark-第三方站点管理-源码.zip"
+          PATCH="$RUNNER_TEMP/HentaiPark-第三方站点管理.patch"
+          cp "$RUNNER_TEMP/app.apk" "$APK"
+          cp "$RUNNER_TEMP/source.zip" "$SRC"
+          cp "$RUNNER_TEMP/feature.patch" "$PATCH"
+          cat > "$RUNNER_TEMP/notes.md" <<'EOF'
+          ## 第三方站点管理
+
+          「我的 → 数据 → 站点」拆分为三个子菜单：全部站点、内置站点、第三方站点。
+
+          - 第三方站点：从链接或文件安装、启用/停用、检查更新、卸载
+          - 内置站点：保留排序、分类顺序与官方更新检查
+          - Android arm64 Debug APK，版本 0.16.1+90
+          - 源码与补丁同时提供，补丁可用 `git am` 应用
+
+          ### 校验值
+
+          - APK：`8cabc6274ae2bbf174b3f73fc0dec2f5dd5a7d83788fcd8767be963480c1297c`
+          - 源码 Zip：`7c0e63b985e5293689c01d9da803600b060005a4e609ad1a1fa50267854aebb9`
+          - 补丁：`1e162331cf7be3fdddfef00aab21812c3f2bdbd8fac1e98cb2719dd27b916150`
+          EOF
+          git tag -f "$TAG"
+          git push -f origin "$TAG"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" "$SRC" "$PATCH" --clobber
+            gh release edit "$TAG" --title "v0.16.1 第三方站点管理" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$TAG" "$APK" "$SRC" "$PATCH" \
+              --title "v0.16.1 第三方站点管理" \
+              --notes-file "$RUNNER_TEMP/notes.md"
+          fi
