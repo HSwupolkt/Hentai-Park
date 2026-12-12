@@ -2094,5 +2094,9 @@
   "安装完成：成功 {ok} 个，失败 {failed} 个": "Installation finished: {ok} succeeded, {failed} failed",
   "没有需要安装的站点": "No sites to install",
   "以下站点将被安装或更新：": "The following sites will be installed or updated:",
-  "第三方站点管理": "Third-party site management"
+  "第三方站点管理": "Third-party site management",
+  "搜索第三方站点": "Search third-party sites",
+  "清除搜索": "Clear search",
+  "没有匹配的第三方站点": "No matching third-party sites",
+  "该站点没有可打开的主页": "This site has no openable homepage"
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/localization.dart';
 import '../../core/models.dart';
@@ -30,6 +31,23 @@ List<RepoEntry> batchInstallCandidates(
       SourceManager.isNewer(entry.version, installed.version);
 }).toList();
 
+/// Case-insensitive match against the display name and the source key.
+@visibleForTesting
+List<InstalledSource> filterSourcesByQuery(
+  Iterable<InstalledSource> sources,
+  String query,
+) {
+  final q = query.trim().toLowerCase();
+  if (q.isEmpty) return sources.toList();
+  return sources
+      .where(
+        (source) =>
+            source.name.toLowerCase().contains(q) ||
+            source.key.toLowerCase().contains(q),
+      )
+      .toList();
+}
+
 /// Enable/disable and edit the persistent baseline order of sources,
 /// and install new source plugins from a URL or a repository index.
 class SourceManagePage extends StatefulWidget {
@@ -47,6 +65,8 @@ class _SourceManagePageState extends State<SourceManagePage>
   late final TabController _tabs;
   int _tab = 0;
   bool _batchUninstalling = false;
+  final _searchController = TextEditingController();
+  String _search = '';
 
   @override
   void initState() {
@@ -57,13 +77,20 @@ class _SourceManagePageState extends State<SourceManagePage>
 
   void _onTabChanged() {
     if (!mounted || _tabs.index == _tab) return;
-    setState(() => _tab = _tabs.index);
+    setState(() {
+      _tab = _tabs.index;
+      if (_tab != 2 && _search.isNotEmpty) {
+        _searchController.clear();
+        _search = '';
+      }
+    });
   }
 
   @override
   void dispose() {
     _tabs.removeListener(_onTabChanged);
     _tabs.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -100,9 +127,12 @@ class _SourceManagePageState extends State<SourceManagePage>
               2 => all.where((s) => s.origin == 'url'),
               _ => all.where((_) => true),
             };
+            final filtered = _tab == 2
+                ? filterSourcesByQuery(scoped, _search)
+                : scoped.toList();
             final list = _category == null
-                ? scoped.toList()
-                : scoped
+                ? filtered
+                : filtered
                       .where(
                         (s) =>
                             (s.manifest?.category ?? SourceCategory.other) ==
@@ -232,6 +262,50 @@ class _SourceManagePageState extends State<SourceManagePage>
                         ),
                     ],
                   ),
+                  if (_tab == 2)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        Gap.page,
+                        0,
+                        Gap.page,
+                        Gap.m,
+                      ),
+                      child: TextField(
+                        controller: _searchController,
+                        onChanged: (value) => setState(() => _search = value),
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          hintText: tr('搜索第三方站点'),
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          suffixIcon: _search.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: tr('清除搜索'),
+                                  icon: const Icon(Icons.clear_rounded),
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _search = '');
+                                  },
+                                ),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  if (_tab == 2 && _search.trim().isNotEmpty && list.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        Gap.page,
+                        0,
+                        Gap.page,
+                        Gap.m,
+                      ),
+                      child: Text(
+                        tr('没有匹配的第三方站点'),
+                        style: context.text.bodySmall?.copyWith(
+                          color: context.colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(
                       Gap.page,
@@ -316,6 +390,16 @@ class _SourceManagePageState extends State<SourceManagePage>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          if (_tab == 2)
+                            IconButton(
+                              tooltip: tr('打开原站'),
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(
+                                Icons.open_in_new_rounded,
+                                size: 20,
+                              ),
+                              onPressed: () => _openSite(context, sm, s),
+                            ),
                           Switch.adaptive(
                             value: s.enabled,
                             onChanged: (v) => sm.setEnabled(s.key, v),
@@ -340,6 +424,25 @@ class _SourceManagePageState extends State<SourceManagePage>
         ),
       ),
     );
+  }
+
+  Future<void> _openSite(
+    BuildContext context,
+    SourceManager sm,
+    InstalledSource source,
+  ) async {
+    final url = sm.webUrl(source.key);
+    if (url == null) {
+      context.toast(tr('该站点没有可打开的主页'));
+      return;
+    }
+    final opened = await launchUrl(
+      Uri.parse(url),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!opened && context.mounted) {
+      context.toast(tr('无法打开原站，请稍后重试'));
+    }
   }
 
   Future<void> _batchUninstall(BuildContext context, SourceManager sm) async {
