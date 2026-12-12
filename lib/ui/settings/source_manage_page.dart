@@ -265,7 +265,7 @@ class _SourceManagePageState extends State<SourceManagePage>
                     Padding(
                       padding: const EdgeInsets.fromLTRB(
                         Gap.page,
-                        0,
+                        Gap.m,
                         Gap.page,
                         Gap.m,
                       ),
