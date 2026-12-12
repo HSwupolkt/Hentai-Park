@@ -539,6 +539,7 @@ class _RepoPageState extends State<_RepoPage> {
   bool _batchRunning = false;
   int _batchDone = 0;
   int _batchTotal = 0;
+  String? _batchCurrentKey;
 
   @override
   Widget build(BuildContext context) {
@@ -576,7 +577,7 @@ class _RepoPageState extends State<_RepoPage> {
                       ),
                     ),
                     trailing: SelectionContainer.disabled(
-                      child: _busy.contains(e.key) || _batchRunning
+                      child: _busy.contains(e.key) || _batchCurrentKey == e.key
                           ? const SizedBox(
                               width: 20,
                               height: 20,
@@ -727,6 +728,7 @@ class _RepoPageState extends State<_RepoPage> {
     var failed = 0;
     for (final e in candidates) {
       if (!mounted) return;
+      setState(() => _batchCurrentKey = e.key);
       try {
         final preview = await sm.previewFromUrl(
           e.url,
@@ -743,7 +745,10 @@ class _RepoPageState extends State<_RepoPage> {
       if (mounted) setState(() => _batchDone++);
     }
     if (!mounted || !context.mounted) return;
-    setState(() => _batchRunning = false);
+    setState(() {
+      _batchRunning = false;
+      _batchCurrentKey = null;
+    });
     context.toast(
       tr('安装完成：成功 {ok} 个，失败 {failed} 个', {'ok': successful, 'failed': failed}),
     );
