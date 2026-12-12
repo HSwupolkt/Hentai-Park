@@ -2081,5 +2081,18 @@
   "已找到 {count} 条视频": "Found {count} videos",
   "播放全部": "Play all",
   "更新列表": "Update playlist",
-  "保存失败": "Could not save"
+  "保存失败": "Could not save",
+  "批量卸载": "Batch uninstall",
+  "选择要卸载的第三方站点": "Select third-party sites to uninstall",
+  "卸载所选": "Uninstall selected",
+  "将卸载 {count} 个第三方站点，是否继续？": "Uninstall {count} third-party sites? This cannot be undone.",
+  "已卸载 {count} 个站点": "Uninstalled {count} sites",
+  "卸载失败：{count} 个": "Failed to uninstall {count} sites",
+  "一键全部安装": "Install all",
+  "将安装或更新 {count} 个站点，是否继续？": "Install or update all {count} sites?",
+  "全部信任并安装": "Trust and install all",
+  "安装完成：成功 {ok} 个，失败 {failed} 个": "Installation finished: {ok} succeeded, {failed} failed",
+  "没有需要安装的站点": "No sites to install",
+  "以下站点将被安装或更新：": "The following sites will be installed or updated:",
+  "第三方站点管理": "Third-party site management"
 }

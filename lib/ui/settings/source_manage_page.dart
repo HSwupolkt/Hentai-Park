@@ -15,6 +15,21 @@ import 'domain_order_page.dart';
 import 'source_display_order_controls.dart';
 import 'source_install.dart';
 
+/// Third-party sites are exactly those installed from a URL or repository index.
+@visibleForTesting
+bool isThirdPartySource(InstalledSource source) => source.origin == 'url';
+
+/// Repository entries that are new or newer than the installed copy.
+@visibleForTesting
+List<RepoEntry> batchInstallCandidates(
+  List<RepoEntry> entries,
+  InstalledSource? Function(String key) lookup,
+) => entries.where((entry) {
+  final installed = lookup(entry.key);
+  return installed == null ||
+      SourceManager.isNewer(entry.version, installed.version);
+}).toList();
+
 /// Enable/disable and edit the persistent baseline order of sources,
 /// and install new source plugins from a URL or a repository index.
 class SourceManagePage extends StatefulWidget {
@@ -31,6 +46,7 @@ class _SourceManagePageState extends State<SourceManagePage>
   SourceCategory? _category;
   late final TabController _tabs;
   int _tab = 0;
+  bool _batchUninstalling = false;
 
   @override
   void initState() {
@@ -102,6 +118,33 @@ class _SourceManagePageState extends State<SourceManagePage>
                     sorter: sm.displayOrder,
                     loaded: sm.loaded,
                   ),
+                  if (_tab == 2 && all.any((s) => s.origin == 'url'))
+                    RowGroup(
+                      title: tr('第三方站点管理'),
+                      children: [
+                        ListTile(
+                          leading: const Icon(Icons.delete_sweep_rounded),
+                          title: SelectionContainer.disabled(
+                            child: Text(tr('批量卸载')),
+                          ),
+                          subtitle: SelectionContainer.disabled(
+                            child: Text(tr('选择要卸载的第三方站点')),
+                          ),
+                          trailing: _batchUninstalling
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.chevron_right_rounded),
+                          onTap: _batchUninstalling
+                              ? null
+                              : () => _batchUninstall(context, sm),
+                        ),
+                      ],
+                    ),
                   RowGroup(
                     title: tr('站点设置'),
                     children: [
@@ -299,6 +342,40 @@ class _SourceManagePageState extends State<SourceManagePage>
     );
   }
 
+  Future<void> _batchUninstall(BuildContext context, SourceManager sm) async {
+    final candidates = sm.all.where(isThirdPartySource).toList();
+    if (candidates.isEmpty) return;
+    final selected = await showDialog<Set<String>>(
+      context: context,
+      builder: (_) => _BatchUninstallDialog(candidates: candidates),
+    );
+    if (selected == null || selected.isEmpty || !context.mounted) return;
+    final ok = await confirmAction(
+      context,
+      title: tr('批量卸载'),
+      message: tr('将卸载 {count} 个第三方站点，是否继续？', {'count': selected.length}),
+      confirmLabel: tr('卸载'),
+      destructive: true,
+    );
+    if (!ok || !context.mounted) return;
+    setState(() => _batchUninstalling = true);
+    var failed = 0;
+    for (final key in selected) {
+      try {
+        await sm.uninstall(key);
+      } catch (_) {
+        failed++;
+      }
+    }
+    if (!mounted || !context.mounted) return;
+    setState(() => _batchUninstalling = false);
+    if (failed == 0) {
+      context.toast(tr('已卸载 {count} 个站点', {'count': selected.length}));
+    } else {
+      context.toast(tr('卸载失败：{count} 个', {'count': failed}));
+    }
+  }
+
   Future<void> _update(BuildContext context, SourceUpdater updates) async {
     try {
       final result = await updates.checkNow();
@@ -338,6 +415,116 @@ class _SourceManagePageState extends State<SourceManagePage>
   }
 }
 
+class _BatchUninstallDialog extends StatefulWidget {
+  const _BatchUninstallDialog({required this.candidates});
+
+  final List<InstalledSource> candidates;
+
+  @override
+  State<_BatchUninstallDialog> createState() => _BatchUninstallDialogState();
+}
+
+class _BatchUninstallDialogState extends State<_BatchUninstallDialog> {
+  final Set<String> _selected = {};
+
+  bool get _allSelected =>
+      widget.candidates.isNotEmpty &&
+      _selected.length == widget.candidates.length;
+
+  void _toggleAll(bool? value) {
+    setState(() {
+      _selected.clear();
+      if (value == true) {
+        _selected.addAll(widget.candidates.map((s) => s.key));
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(tr('批量卸载')),
+      content: SizedBox(
+        width: 420,
+        height: MediaQuery.sizeOf(context).height * 0.55,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              tr('选择要卸载的第三方站点'),
+              style: context.text.bodySmall?.copyWith(
+                color: context.colors.onSurfaceVariant,
+              ),
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: _allSelected,
+              onChanged: _toggleAll,
+              title: SelectionContainer.disabled(child: Text(tr('全选'))),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView.builder(
+                itemCount: widget.candidates.length,
+                itemBuilder: (context, i) {
+                  final source = widget.candidates[i];
+                  return CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: _selected.contains(source.key),
+                    onChanged: (value) {
+                      setState(() {
+                        if (value == true) {
+                          _selected.add(source.key);
+                        } else {
+                          _selected.remove(source.key);
+                        }
+                      });
+                    },
+                    title: SelectionContainer.disabled(
+                      child: Text(
+                        source.name,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    subtitle: SelectionContainer.disabled(
+                      child: Text(
+                        'v${source.version} · ${source.key}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: SelectionContainer.disabled(child: Text(tr('取消'))),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: context.colors.error,
+            foregroundColor: context.colors.onError,
+          ),
+          onPressed: _selected.isEmpty
+              ? null
+              : () => Navigator.pop(context, Set<String>.of(_selected)),
+          child: SelectionContainer.disabled(child: Text(tr('卸载所选'))),
+        ),
+      ],
+    );
+  }
+}
+
 class _RepoPage extends StatefulWidget {
   const _RepoPage({required this.url, required this.entries});
   final String url;
@@ -349,10 +536,14 @@ class _RepoPage extends StatefulWidget {
 
 class _RepoPageState extends State<_RepoPage> {
   final Set<String> _busy = {};
+  bool _batchRunning = false;
+  int _batchDone = 0;
+  int _batchTotal = 0;
 
   @override
   Widget build(BuildContext context) {
     final sm = SourceManager.instance;
+    final candidates = batchInstallCandidates(widget.entries, (key) => sm[key]);
     return Scaffold(
       appBar: AppBar(title: Text(Uri.parse(widget.url).host)),
       body: SettingsBody(
@@ -360,9 +551,10 @@ class _RepoPageState extends State<_RepoPage> {
           listenable: sm,
           builder: (context, _) => ListView.builder(
             padding: const EdgeInsets.symmetric(vertical: Gap.m),
-            itemCount: widget.entries.length,
+            itemCount: widget.entries.length + 1,
             itemBuilder: (context, i) {
-              final e = widget.entries[i];
+              if (i == 0) return _batchHeader(context, candidates);
+              final e = widget.entries[i - 1];
               final installed = sm[e.key];
               final canUpdate =
                   installed != null &&
@@ -384,7 +576,7 @@ class _RepoPageState extends State<_RepoPage> {
                       ),
                     ),
                     trailing: SelectionContainer.disabled(
-                      child: _busy.contains(e.key)
+                      child: _busy.contains(e.key) || _batchRunning
                           ? const SizedBox(
                               width: 20,
                               height: 20,
@@ -393,21 +585,23 @@ class _RepoPageState extends State<_RepoPage> {
                           : installed != null && !canUpdate
                           ? Tag(tr('已安装'))
                           : FilledButton.tonal(
-                              onPressed: () async {
-                                setState(() => _busy.add(e.key));
-                                try {
-                                  await installSourceFromUrl(
-                                    context,
-                                    e.url,
-                                    expectedSha256: e.sha256,
-                                    expectedKey: e.key,
-                                  );
-                                } finally {
-                                  if (mounted) {
-                                    setState(() => _busy.remove(e.key));
-                                  }
-                                }
-                              },
+                              onPressed: _batchRunning
+                                  ? null
+                                  : () async {
+                                      setState(() => _busy.add(e.key));
+                                      try {
+                                        await installSourceFromUrl(
+                                          context,
+                                          e.url,
+                                          expectedSha256: e.sha256,
+                                          expectedKey: e.key,
+                                        );
+                                      } finally {
+                                        if (mounted) {
+                                          setState(() => _busy.remove(e.key));
+                                        }
+                                      }
+                                    },
                               child: Text(canUpdate ? tr('更新') : tr('安装')),
                             ),
                     ),
@@ -418,6 +612,140 @@ class _RepoPageState extends State<_RepoPage> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _batchHeader(BuildContext context, List<RepoEntry> candidates) {
+    return RowGroup(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FilledButton.icon(
+                onPressed: _batchRunning || candidates.isEmpty
+                    ? null
+                    : () => _installAll(context, candidates),
+                icon: _batchRunning
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.download_done_rounded),
+                label: SelectionContainer.disabled(
+                  child: Text(tr(_batchRunning ? '正在安装…' : '一键全部安装')),
+                ),
+              ),
+              if (_batchRunning) ...[
+                const SizedBox(height: 10),
+                LinearProgressIndicator(
+                  value: _batchTotal == 0 ? null : _batchDone / _batchTotal,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '$_batchDone/$_batchTotal · ${tr('正在安装…')}',
+                  style: context.text.bodySmall?.copyWith(
+                    color: context.colors.onSurfaceVariant,
+                  ),
+                ),
+              ] else if (candidates.isEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  tr('没有需要安装的站点'),
+                  style: context.text.bodySmall?.copyWith(
+                    color: context.colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _installAll(
+    BuildContext context,
+    List<RepoEntry> candidates,
+  ) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(tr('一键全部安装')),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                tr('将安装或更新 {count} 个站点，是否继续？', {'count': candidates.length}),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                tr('以下站点将被安装或更新：'),
+                style: Theme.of(dialogContext).textTheme.labelLarge,
+              ),
+              const SizedBox(height: 6),
+              for (final e in candidates.take(12))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text('• ${e.name} · v${e.version}'),
+                ),
+              if (candidates.length > 12) Text('… +${candidates.length - 12}'),
+              const SizedBox(height: 12),
+              Text(
+                tr('站点脚本会以你的身份访问上述站点。只安装你信任的来源。'),
+                style: TextStyle(
+                  color: Theme.of(dialogContext).colorScheme.error,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: SelectionContainer.disabled(child: Text(tr('取消'))),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: SelectionContainer.disabled(child: Text(tr('全部信任并安装'))),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final sm = SourceManager.instance;
+    setState(() {
+      _batchRunning = true;
+      _batchDone = 0;
+      _batchTotal = candidates.length;
+    });
+    var successful = 0;
+    var failed = 0;
+    for (final e in candidates) {
+      if (!mounted) return;
+      try {
+        final preview = await sm.previewFromUrl(
+          e.url,
+          expectedSha256: e.sha256,
+        );
+        if (preview.key != e.key) {
+          throw StateError('source key mismatch');
+        }
+        await sm.install(preview);
+        successful++;
+      } catch (_) {
+        failed++;
+      }
+      if (mounted) setState(() => _batchDone++);
+    }
+    if (!mounted || !context.mounted) return;
+    setState(() => _batchRunning = false);
+    context.toast(
+      tr('安装完成：成功 {ok} 个，失败 {failed} 个', {'ok': successful, 'failed': failed}),
     );
   }
 }

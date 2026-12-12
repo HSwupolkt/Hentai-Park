@@ -2081,5 +2081,18 @@
   "已找到 {count} 条视频": "Se encontraron {count} vídeos",
   "播放全部": "Reproducir todo",
   "更新列表": "Actualizar lista",
-  "保存失败": "No se pudo guardar"
+  "保存失败": "No se pudo guardar",
+  "批量卸载": "Desinstalar en lote",
+  "选择要卸载的第三方站点": "Selecciona los sitios de terceros que quieres desinstalar",
+  "卸载所选": "Desinstalar seleccionados",
+  "将卸载 {count} 个第三方站点，是否继续？": "¿Desinstalar {count} sitios de terceros? Esta acción no se puede deshacer.",
+  "已卸载 {count} 个站点": "Se desinstalaron {count} sitios",
+  "卸载失败：{count} 个": "No se pudieron desinstalar {count} sitios",
+  "一键全部安装": "Instalar todo",
+  "将安装或更新 {count} 个站点，是否继续？": "¿Instalar o actualizar {count} sitios?",
+  "全部信任并安装": "Confiar e instalar todo",
+  "安装完成：成功 {ok} 个，失败 {failed} 个": "Instalación completada: {ok} correctos, {failed} fallidos",
+  "没有需要安装的站点": "No hay sitios para instalar",
+  "以下站点将被安装或更新：": "Se instalarán o actualizarán los siguientes sitios:",
+  "第三方站点管理": "Gestión de sitios de terceros"
 }
