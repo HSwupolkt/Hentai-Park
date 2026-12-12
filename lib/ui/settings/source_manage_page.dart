@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/localization.dart';
 import '../../core/models.dart';
@@ -392,13 +391,10 @@ class _SourceManagePageState extends State<SourceManagePage>
                         children: [
                           if (_tab == 2)
                             IconButton(
-                              tooltip: tr('打开原站'),
+                              tooltip: tr('进入'),
                               visualDensity: VisualDensity.compact,
-                              icon: const Icon(
-                                Icons.open_in_new_rounded,
-                                size: 20,
-                              ),
-                              onPressed: () => _openSite(context, sm, s),
+                              icon: const Icon(Icons.login_rounded, size: 20),
+                              onPressed: () => _openSite(context, s),
                             ),
                           Switch.adaptive(
                             value: s.enabled,
@@ -426,23 +422,12 @@ class _SourceManagePageState extends State<SourceManagePage>
     );
   }
 
-  Future<void> _openSite(
-    BuildContext context,
-    SourceManager sm,
-    InstalledSource source,
-  ) async {
-    final url = sm.webUrl(source.key);
-    if (url == null) {
-      context.toast(tr('该站点没有可打开的主页'));
+  void _openSite(BuildContext context, InstalledSource source) {
+    if (source.manifest == null) {
+      context.toast(tr('站点加载失败，请重试'));
       return;
     }
-    final opened = await launchUrl(
-      Uri.parse(url),
-      mode: LaunchMode.externalApplication,
-    );
-    if (!opened && context.mounted) {
-      context.toast(tr('无法打开原站，请稍后重试'));
-    }
+    Nav.openSource(context, source.key);
   }
 
   Future<void> _batchUninstall(BuildContext context, SourceManager sm) async {
