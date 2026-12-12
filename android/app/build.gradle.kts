@@ -33,7 +33,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.hentaipark.hentai_park"
+        applicationId = "com.hentaipark.hentai_park.thirdparty"
         minSdk = 24
         targetSdk = flutter.targetSdkVersion
         // 分 ABI 构建由 Flutter 自动调整 versionCode。

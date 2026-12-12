@@ -24,7 +24,7 @@ class VoicePlaybackService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == CONTROL) {
+        if (intent?.action == controlAction) {
             val id = intent.getStringExtra("id")
             val action = intent.getStringExtra("command")
             if (id != null && action != null && available.contains(id)) controls[id]?.invoke(action)
@@ -142,7 +142,7 @@ class VoicePlaybackService : Service() {
         selectedLease()?.let { id ->
             val isPlaying = playing.contains(id)
             val action = if (isPlaying) "pause" else "play"
-            val intent = Intent(this, VoicePlaybackService::class.java).setAction(CONTROL)
+            val intent = Intent(this, VoicePlaybackService::class.java).setAction(controlAction)
                 .putExtra("id", id).putExtra("command", action)
             val control = PendingIntent.getService(this, NOTIFICATION_ID, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -172,10 +172,11 @@ class VoicePlaybackService : Service() {
         }
     }
 
+    private val controlAction get() = packageName + ".VOICE_CONTROL"
+
     companion object {
         private const val CHANNEL = "voice_playback"
         private const val NOTIFICATION_ID = 3002
-        private const val CONTROL = "com.hentaipark.hentai_park.VOICE_CONTROL"
         private val leases = mutableSetOf<String>()
         private val playing = mutableSetOf<String>()
         private val available = mutableSetOf<String>()

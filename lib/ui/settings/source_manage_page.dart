@@ -61,6 +61,7 @@ class _SourceManagePageState extends State<SourceManagePage>
         title: Text(tr('站点管理')),
         bottom: TabBar(
           controller: _tabs,
+          tabAlignment: TabAlignment.fill,
           tabs: [
             Tab(text: tr('全部站点')),
             Tab(text: tr('内置站点')),
