@@ -17,7 +17,7 @@
         </intent>
     </queries>
     <application
-        android:label="HentaiParki·D"
+        android:label="HentaiPark·D"
         android:usesCleartextTraffic="true"
         android:largeHeap="true"
         android:requestLegacyExternalStorage="true"
