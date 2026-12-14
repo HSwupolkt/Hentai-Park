@@ -42,6 +42,34 @@ class PreparedHlsMedia implements MediaTransport, MediaSessionAuthority {
   void validate(Uri url) => transport.validate(url);
   @override
   void authorize(Uri url) => authorizeMediaResource(transport, url);
+  /// 点播清单地址会被追加 `__park_refresh` 用于 CDN 选边；命中内联清单时
+  /// 先剥离该参数，否则会退回远端原始清单（含 DISCONTINUITY 时直接失败）。
+  static Uri _inlineKey(Uri url) {
+    if (!url.queryParameters.containsKey('__park_refresh')) return url;
+    final entries = url.queryParameters.entries
+        .where((entry) => entry.key != '__park_refresh')
+        .toList();
+    final builder = StringBuffer()
+      ..write(url.scheme)
+      ..write('://')
+      ..write(url.authority)
+      ..write(url.path.isEmpty ? '/' : url.path);
+    if (entries.isNotEmpty) {
+      builder
+        ..write('?')
+        ..write(
+          entries
+              .map(
+                (e) =>
+                    '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value)}',
+              )
+              .join('&'),
+        );
+    }
+    if (url.hasFragment) builder.write('#${url.fragment}');
+    return Uri.parse(builder.toString());
+  }
+
   @override
   Future<MediaResponse> fetch(
     Uri url, {
@@ -51,7 +79,7 @@ class PreparedHlsMedia implements MediaTransport, MediaSessionAuthority {
     if (_closed) throw SourceError('CANCELLED', '媒体会话已关闭');
     if (cancelToken?.cancelError case final error?) throw error;
     validate(url);
-    if (_data[url] case final bytes?) {
+    if ((_data[url] ?? _data[_inlineKey(url)]) case final bytes?) {
       if (maxBytes < 1 || bytes.length > maxBytes) {
         throw SourceError('NETWORK', '媒体数据无效');
       }
