@@ -11,18 +11,18 @@ sudo apt update
 sudo apt install build-essential pkg-config clang cmake libssl-dev libgtk-4-dev libwebkitgtk-6.0-dev libgstreamer1.0-dev desktop-file-utils dpkg-dev python3
 pnpm --dir clients/web install --frozen-lockfile
 bash clients/linux/package.sh
-(cd test/distribution && sha256sum -c hentai-park_0.16.1-1_amd64.deb.sha256)
-sudo apt install ./test/distribution/hentai-park_0.16.1-1_amd64.deb
+(cd test/distribution && sha256sum -c hentai-park_0.17.0-1_amd64.deb.sha256)
+sudo apt install ./test/distribution/hentai-park_0.17.0-1_amd64.deb
 hentai-park --version
 hentai-park
 ```
 
-安装后可从应用菜单打开 HentaiPark。相同版本覆盖安装使用 `sudo apt install --reinstall ./test/distribution/hentai-park_0.16.1-1_amd64.deb`。卸载使用 `sudo apt remove hentai-park`，用户书库、下载和会话会保留。迁移前单独保存下载文件。
+安装后可从应用菜单打开 HentaiPark。相同版本覆盖安装使用 `sudo apt install --reinstall ./test/distribution/hentai-park_0.17.0-1_amd64.deb`。卸载使用 `sudo apt remove hentai-park`，用户书库、下载和会话会保留。迁移前单独保存下载文件。
 
 [打包脚本](../../clients/linux/package.sh)使用 Cargo 的 desktop 配置，校验桌面启动项，并安装图标和许可证。包要求 glibc 2.43、GTK 4.12 以上、WebKitGTK 6.0、系统 CA、GStreamer、GTK 4 视频输出、good、bad、libav 和 PulseAudio 插件。apt 处理依赖。音频可使用兼容 PulseAudio 的 PipeWire 服务。运行时需要桌面图形会话及用户 D-Bus。开发验证可将包解开后从同一前缀运行。
 
 ```sh
-dpkg-deb -x test/distribution/hentai-park_0.16.1-1_amd64.deb test/linux-root
+dpkg-deb -x test/distribution/hentai-park_0.17.0-1_amd64.deb test/linux-root
 test/linux-root/usr/bin/hentai-park
 node clients/web/scripts/build-polyfills.mjs clients/web/assets/runtime/polyfills.js
 cargo test --locked --profile desktop -p hentai-park -p park-domain -p park-runtime -p park-net -p park-storage -p park-media -p park-ffi

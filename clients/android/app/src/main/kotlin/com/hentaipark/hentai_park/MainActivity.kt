@@ -234,6 +234,16 @@ internal class ReaderPreferences(activity: Activity, internal val store: Progres
         save("domainOrder", org.json.JSONArray(domains))
         domainOrder = domains
     }
+    // 站点管理三个子菜单各自保存分类栏顺序，互不影响，也不覆盖发现页使用的全局分类顺序。
+    var siteCategoryOrders by mutableStateOf(data.optJSONObject("siteCategoryOrders") ?: JSONObject())
+        private set
+    fun siteCategoryOrder(scope: String): List<String> =
+        siteCategoryOrders.optJSONArray(scope)?.strings().orEmpty()
+    suspend fun saveSiteCategoryOrder(scope: String, order: List<String>) {
+        val next = JSONObject(siteCategoryOrders.toString()).put(scope, org.json.JSONArray(order))
+        save("siteCategoryOrders", next)
+        siteCategoryOrders = next
+    }
     var rankingSelection by mutableStateOf(data.optJSONObject("rankingSelection") ?: JSONObject())
         private set
     private var filterPresets by mutableStateOf(data.optJSONObject("rememberedFilters") ?: JSONObject())

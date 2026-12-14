@@ -44,11 +44,11 @@ internal class SiteDisplayOrder {
         return output
     }
 
-    suspend fun measure(context: Context, proxy: String) = coroutineScope {
+    suspend fun measure(context: Context, proxy: String, keys: Set<String>? = null) = coroutineScope {
         done = 0
         total = 0
         val sites = JSONArray(sourceCall(context, proxy) { s,r -> s.discoverySources(r) }).objects()
-            .filter { it.isOrdinarySite() && !it.optBoolean("unavailable") }
+            .filter { it.isOrdinarySite() && !it.optBoolean("unavailable") && (keys == null || it.getString("key") in keys) }
         total = sites.size
         val slots = Semaphore(12)
         val records = sites.map { site -> async {

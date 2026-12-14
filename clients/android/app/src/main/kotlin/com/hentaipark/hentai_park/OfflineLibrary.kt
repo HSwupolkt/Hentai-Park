@@ -222,6 +222,20 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
             }
         }
     }
+    fun openSite(key: String) {
+        siteOrder = false
+        plugins = false
+        discover = true
+        onlineSource = key
+        onlineId = null
+        onlineEpisode = null
+        onlinePreview = null
+        homeDomain = ""
+        aggregate = false
+        specialty = ""
+        subscriptionEventKey = null
+        subscriptionDetail = null
+    }
     ClientUpdates(prefs,manualUpdate,appUpdateCheck,homeVisible=!discover && !plugins && !libraryUpdates && !authorPlaylists && !subscriptions && !backups && settings == null && !tavern && session==null && !detail && chapterId==null,
         pluginsVisible=plugins,aboutVisible=settings=="关于",onReview={incomingChanges=it;plugins=true})
     if (authorPlaylists) {
@@ -232,8 +246,8 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
         FavoriteMigration(store,prefs,migration) { migration=emptyList();selectionMode=false;selectedWorks=emptySet();retry++ }
         return
     }
-    if (plugins) { PluginManager(prefs,incomingChanges,{manualUpdate++},addAtStart=siteOrder && incomingChanges.isEmpty()) { incomingChanges=emptyList();plugins=false;sourceRevision++ }; return }
-    if (siteOrder) { SiteOrderPage(prefs, { plugins=true }, { found -> incomingChanges=found; plugins=true }) { siteOrder = false; sourceRevision++ }; return }
+    if (plugins) { PluginManager(prefs,incomingChanges,{manualUpdate++},addAtStart=siteOrder && incomingChanges.isEmpty(),enterSite={ openSite(it) }) { incomingChanges=emptyList();plugins=false;sourceRevision++ }; return }
+    if (siteOrder) { SiteOrderPage(prefs, { plugins=true }, { openSite(it) }, { found -> incomingChanges=found; plugins=true }) { siteOrder = false; sourceRevision++ }; return }
     if (discover) {
         domainStates.SaveableStateProvider("discovery-route") {
         val notificationRead = if (subscriptions) subscriptionEventKey?.let { key ->

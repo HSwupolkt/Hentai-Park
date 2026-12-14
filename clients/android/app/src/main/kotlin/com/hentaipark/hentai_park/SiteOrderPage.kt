@@ -22,6 +22,25 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
+private const val SCOPE_ALL = 0
+private const val SCOPE_BUILTIN = 1
+private const val SCOPE_THIRD = 2
+
+private fun scopeTag(scope: Int) = when (scope) {
+    SCOPE_BUILTIN -> "builtin"
+    SCOPE_THIRD -> "third"
+    else -> "all"
+}
+
+private fun isThirdPartySite(site: JSONObject) = site.optString("origin", "builtin") == "url"
+
+/** 内置子菜单含内置与官方仓库站点；第三方只认通过链接安装的站点。 */
+private fun inSiteScope(site: JSONObject, scope: Int) = when (scope) {
+    SCOPE_ALL -> true
+    SCOPE_THIRD -> isThirdPartySite(site)
+    else -> !isThirdPartySite(site)
+}
+
 @Composable
 private fun SitePhoneTile(
     title: String, detail: String, modifier: Modifier = Modifier,
@@ -41,7 +60,8 @@ private fun SitePhoneTile(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review: (List<uniffi.park_ffi.PluginChange>) -> Unit, leave: () -> Unit) {
+internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, enterSite: (String) -> Unit,
+                           review: (List<uniffi.park_ffi.PluginChange>) -> Unit, leave: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
@@ -60,6 +80,8 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
     var revision by remember { mutableIntStateOf(0) }
     var dragged by remember { mutableStateOf<String?>(null) }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
+    var scopeIndex by rememberSaveable { mutableStateOf(SCOPE_ALL) }
+    var query by rememberSaveable { mutableStateOf("") }
     var checking by remember { mutableStateOf(false) }
     var managing by rememberSaveable { mutableStateOf(false) }
     var updateNotice by remember { mutableStateOf<String?>(null) }
@@ -67,12 +89,14 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
     fun identity(site: JSONObject) = site.getString("key") to
         site.optString("sha256").ifEmpty { site.optString("installGeneration", site.optString("version")) }
     fun info(site: JSONObject) = descriptions[identity(site)] ?: bundled[site.getString("key")]
-    LaunchedEffect(sites, category) {
-        if (category == null) return@LaunchedEffect
-        // 筛选前也要读取屏外第三方站点的分类。
-        for (site in sites) {
+    val tabSites = sites.filter { inSiteScope(it, scopeIndex) }
+    val tabKeys = tabSites.map { it.getString("key") }.toSet()
+    LaunchedEffect(sites, category, scopeIndex, query) {
+        if (category == null && scopeIndex == SCOPE_ALL && query.isBlank()) return@LaunchedEffect
+        // 筛选或搜索前也要读取屏外站点的名称与分类。
+        for (site in tabSites) {
             val key = identity(site)
-            if (key in descriptions) continue
+            if (key in descriptions || site.getString("key") in bundled) continue
             try {
                 descriptions[key] = JSONObject(sourceCall(context, prefs.proxy) { service, request ->
                     service.pluginDescription(key.first, request)
@@ -81,7 +105,17 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
             catch (_: Exception) { /* 无法加载的站点保留在全部列表中。 */ }
         }
     }
-    val visibleSites = if (category == null) sites else sites.filter { (info(it)?.optString("category") ?: "other") == category }
+    val categorySites = if (category == null) tabSites
+        else tabSites.filter { (info(it)?.optString("category") ?: "other") == category }
+    val needle = query.trim()
+    val visibleSites = if (needle.isEmpty()) categorySites else categorySites.filter { site ->
+        val id = site.getString("key")
+        val name = info(site)?.optString("name").orEmpty().ifBlank { bundled[id]?.optString("name").orEmpty() }
+        id.contains(needle, ignoreCase = true) || name.contains(needle, ignoreCase = true)
+    }
+    val presentCategories = tabSites.mapNotNull { info(it)?.optString("category")?.takeIf(String::isNotBlank) }.toSet()
+    val categoryOrder = prefs.siteCategoryOrder(scopeTag(scopeIndex))
+    val chipDomains = (categoryOrder + domains + presentCategories).distinct().filter { it in presentCategories }
     val order = prefs.displayOrder
     LaunchedEffect(revision) {
         loading = true
@@ -125,11 +159,11 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
         }
     }
     if (categories) {
-        DomainOrderPage(prefs) { categories = false }
+        CategoryOrderPage(prefs, scopeIndex, chipDomains) { categories = false }
         return
     }
     if (managing) {
-        BatchSites(prefs,sites) { managing=false; descriptions.clear(); revision++ }
+        BatchSites(prefs,tabSites) { managing=false; descriptions.clear(); revision++ }
         return
     }
     fun closePage() { if (settings) settings = false else leave() }
@@ -144,10 +178,10 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (probe == null) {
-                    ParkTool(prefs.tr("测速并自动排序"), R.drawable.settings_network, canEdit && sites.isNotEmpty()) {
+                    ParkTool(prefs.tr("测速并自动排序"), R.drawable.settings_network, canEdit && tabSites.isNotEmpty()) {
                         failed = false
                         probe = scope.launch {
-                            try { order.measure(context, prefs.proxy) }
+                            try { order.measure(context, prefs.proxy, tabKeys) }
                             catch (e: CancellationException) { throw e }
                             catch (_: Exception) { failed = true }
                             finally { probe = null }
@@ -171,8 +205,14 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
             ListItem(headlineContent = { Text(prefs.tr("恢复站点默认顺序")) },
                 supportingContent = { Text(prefs.tr("按内容质量、站点口碑和接入完整度推荐排列。")) },
                 leadingContent = { Icon(painterResource(R.drawable.restore_order), null) },
-                modifier = Modifier.clickable(enabled = canEdit && sites.isNotEmpty()) { confirmReset = true })
+                modifier = Modifier.clickable(enabled = canEdit && tabSites.isNotEmpty()) { confirmReset = true })
             Text(prefs.tr("检查更新"), style = MaterialTheme.typography.titleMedium)
+            Text(prefs.tr(when(scopeIndex){
+                    SCOPE_THIRD -> "只检查已添加的第三方站点。"
+                    SCOPE_BUILTIN -> "只检查内置与官方站点。"
+                    else -> "检查内置、官方与第三方站点。"
+                }), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             ListItem(headlineContent={ Text(prefs.tr("启动时检查插件更新")) },
                 supportingContent={ Text(prefs.tr("启动时检查官方和第三方插件，确认后才安装。")) },
                 trailingContent={ Switch(prefs.autoSourceUpdates,onCheckedChange={ enabled ->
@@ -187,7 +227,11 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
                 updateNotice=null
                 scope.launch {
                     try {
-                        val (changes, notice) = checkInstalledPlugins(context,prefs)
+                        val (changes, notice) = checkScopedPlugins(context,prefs,when(scopeIndex){
+                            SCOPE_THIRD -> true
+                            SCOPE_BUILTIN -> false
+                            else -> null
+                        })
                         updateNotice=notice
                         if (changes.isNotEmpty()) review(changes)
                     } catch (e: CancellationException) { throw e }
@@ -204,6 +248,19 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
     }) {
         Row(Modifier.fillMaxWidth().horizontalScroll(filters).padding(horizontal = ParkGap.page),
             horizontalArrangement = Arrangement.spacedBy(ParkGap.s), verticalAlignment = Alignment.CenterVertically) {
+            fun tab(next: Int) {
+                if (next != scopeIndex) {
+                    scopeIndex = next
+                    category = null
+                    scope.launch { list.scrollToItem(0) }
+                }
+            }
+            ParkTab(prefs.tr("全部站点"), scopeIndex == SCOPE_ALL) { tab(SCOPE_ALL) }
+            ParkTab(prefs.tr("内置站点"), scopeIndex == SCOPE_BUILTIN) { tab(SCOPE_BUILTIN) }
+            ParkTab(prefs.tr("第三方站点"), scopeIndex == SCOPE_THIRD) { tab(SCOPE_THIRD) }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(filters).padding(horizontal = ParkGap.page),
+            horizontalArrangement = Arrangement.spacedBy(ParkGap.s), verticalAlignment = Alignment.CenterVertically) {
             fun filter(next: String?) {
                 if (next != category) {
                     category = next
@@ -211,19 +268,21 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
                 }
             }
             ParkTab(prefs.tr("全部"), category == null) { filter(null) }
-            for (domain in domains) ParkTab(prefs.tr(domainNames[domain] ?: domain), category == domain) { filter(domain) }
+            for (domain in chipDomains) ParkTab(prefs.tr(domainNames[domain] ?: domain), category == domain) { filter(domain) }
         }
         FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ParkTool(prefs.tr("批量操作"), R.drawable.select_action, canEdit && !checking && sites.isNotEmpty()) { managing = true }
+            ParkTool(prefs.tr("批量操作"), R.drawable.select_action, canEdit && !checking && tabSites.isNotEmpty()) { managing = true }
             ParkTool(prefs.tr("站点设置"), R.drawable.tune) { settings = true }
             if (probe != null) ParkTool(prefs.tr("取消探测"), R.drawable.close_action) { probe?.cancel() }
         }
+        ParkSearchInput(query, { query = it }, prefs.tr("搜索站点"),
+            Modifier.padding(horizontal = 16.dp, vertical = ParkGap.m))
         if (probe != null || checking || (loading && sites.isEmpty())) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (failed) Failure("站点加载失败，请重试", prefs::tr) { failed = false; revision++ }
         LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
             if (visibleSites.size > 1) item {
                 Text(prefs.tr("拖动修改保存的站点顺序。测速只临时调整显示，恢复原显示顺序后按此排列。"),
-                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 6.dp),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (visibleSites.isEmpty() && !loading && !failed) item {
@@ -255,6 +314,9 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
                         site.optString("version").takeIf(String::isNotBlank), categoryLabel).joinToString(" · ")
                     val tools:@Composable ()->Unit = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick={ enterSite(id) }, enabled=!saving && probe==null, modifier=Modifier.size(40.dp)) {
+                                Icon(painterResource(R.drawable.open_external), prefs.tr("进入")+" "+name, Modifier.size(20.dp))
+                            }
                             Switch(enabled, onCheckedChange={ value ->
                                 write { sourceCall(context,prefs.proxy) { service, request -> service.setPluginEnabled(id,value,request) } }
                             }, enabled=!saving && probe == null)
@@ -285,18 +347,30 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, review:
         confirmButton={TextButton(onClick={
             confirmReset=false
             write {
-                sourceCall(context,prefs.proxy) { s,r ->
-                    val index=context.assets.open("sources/index.json").bufferedReader().use { JSONObject(it.readText()) }
-                    s.resetPluginOrder(index.getJSONArray("sources").objects().map { it.getString("key") },r)
+                val bundledOrder=context.assets.open("sources/index.json").bufferedReader().use { JSONObject(it.readText()) }
+                    .getJSONArray("sources").objects().mapIndexed { i,row -> row.getString("key") to i }.toMap()
+                val names=tabSites.associate { site ->
+                    val key=site.getString("key")
+                    key to (info(site)?.optString("name").orEmpty().ifBlank { bundled[key]?.optString("name").orEmpty() }
+                        .ifBlank { key })
+                }
+                val desired=tabSites.map { it.getString("key") }
+                    .sortedWith(compareBy<String> { bundledOrder[it] ?: Int.MAX_VALUE }
+                        .thenBy { (names[it] ?: it).lowercase() })
+                if (desired.size>1) sourceCall(context,prefs.proxy) { s,r ->
+                    // 只在当前子菜单的站点之间重排，其他站点保持原有相对位置。
+                    for ((i,key) in desired.withIndex()) {
+                        if (i==0) s.movePlugin(key,desired[1],false,r)
+                        else s.movePlugin(key,desired[i-1],true,r)
+                    }
                 }
             }
         }) { Text(prefs.tr("恢复站点默认顺序")) }})
 }
 
 @Composable
-private fun DomainOrderPage(prefs: ReaderPreferences, leave: () -> Unit) {
-    val defaults = remember { uniffi.park_ffi.discoveryDomains(emptyList(),"all","all") }
-    val domains = remember(prefs.domainOrder) { uniffi.park_ffi.discoveryDomains(prefs.domainOrder,"all","all") }
+private fun CategoryOrderPage(prefs: ReaderPreferences, scopeIndex: Int, domains: List<String>, leave: () -> Unit) {
+    val defaults = remember { uniffi.park_ffi.discoveryDomains(emptyList(),"all","all").filter { it in domains } }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
@@ -306,7 +380,12 @@ private fun DomainOrderPage(prefs: ReaderPreferences, leave: () -> Unit) {
         if (saving) return
         saving = true
         scope.launch {
-            try { prefs.saveDomainOrder(values); failed = false }
+            try {
+                // 保留当前子菜单里暂时没有站点的分类，避免它们的位置被丢弃。
+                prefs.saveSiteCategoryOrder(scopeTag(scopeIndex),
+                    values + prefs.siteCategoryOrder(scopeTag(scopeIndex)).filter { it !in domains })
+                failed = false
+            }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { failed = true }
             finally { saving = false }
@@ -319,7 +398,7 @@ private fun DomainOrderPage(prefs: ReaderPreferences, leave: () -> Unit) {
     BackHandler { if (!saving) leave() }
     SettingsLayout(prefs, prefs.tr("分类顺序"), leave, backEnabled = !saving) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text(prefs.tr("拖动调整分类的顺序；发现页、搜索和分类栏都会按这个顺序排列。"),
+            Text(prefs.tr("拖动调整分类的顺序；只影响当前子菜单的分类栏。"),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             ParkTool(prefs.tr("恢复默认顺序"), R.drawable.restore_order, !saving) { reset = true }
             if (failed) Text(prefs.tr("保存失败，请重试"), color = MaterialTheme.colorScheme.error)

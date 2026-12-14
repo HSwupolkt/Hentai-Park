@@ -5,7 +5,7 @@ using Park.Core.Models;
 
 namespace Park.Library;
 
-// 手机 v0.16.1 同名 JSON 文件、(source,url) 主键与原始作品 ID；不另存播放秒数。
+// 手机端同名 JSON 文件、(source,url) 主键与原始作品 ID；不另存播放秒数。
 public sealed record AuthorPlaylist(string Source,string Url,string Author,JsonObject[] Items,string Current)
 {
     public int Index => Array.FindIndex(Items,x=>(string?)x["id"]==Current);

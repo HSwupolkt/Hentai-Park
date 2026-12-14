@@ -25,6 +25,26 @@ import java.io.ByteArrayOutputStream
 
 private fun JSONArray.rows() = List(length()) { getJSONObject(it) }
 
+private fun versionRank(value: String): List<Int> =
+    value.trim().removePrefix("v").substringBefore('-').substringBefore('+')
+        .split('.').map { it.toIntOrNull() ?: 0 }
+
+/** 聚合索引里的版本是否比已装版本新；相同或更旧时跳过，避免无谓重装。 */
+internal fun versionGreater(candidate: String, installed: String): Boolean {
+    if (installed.isBlank()) return true
+    val next = versionRank(candidate)
+    val current = versionRank(installed)
+    for (index in 0 until maxOf(next.size, current.size)) {
+        val left = next.getOrElse(index) { 0 }
+        val right = current.getOrElse(index) { 0 }
+        if (left != right) return left > right
+    }
+    return false
+}
+
+internal fun pluginChangeOrigin(change: PluginChange): String =
+    JSONObject(change.description()).optJSONObject("existing")?.optString("origin") ?: ""
+
 internal suspend fun <T> nativeRequest(run:(Request)->T):T = coroutineScope {
     val request=Request()
     val watcher=launch(start=CoroutineStart.UNDISPATCHED) {try {awaitCancellation()} finally {request.cancel()} }
@@ -53,8 +73,33 @@ internal suspend fun checkInstalledPlugins(context: Context, prefs: ReaderPrefer
         }
     }
 
+/** 站点管理子菜单各自的更新检查：true 只查第三方，false 只查内置/官方，null 全部。 */
+internal suspend fun checkScopedPlugins(
+    context: Context, prefs: ReaderPreferences, thirdParty: Boolean?,
+): Pair<List<PluginChange>, String?> {
+    val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+    return sourceCall(context, prefs.proxy) { service, request ->
+        val result = if (thirdParty == false) service.checkPluginUpdates(request)
+        else service.checkAllPluginUpdates(version, request)
+        result.use { updates ->
+            val all = updates.items()
+            val changes = when (thirdParty) {
+                null -> all
+                true -> all.filter { pluginChangeOrigin(it) == "url" }
+                false -> all.filter { pluginChangeOrigin(it) != "url" }
+            }
+            val notice = when {
+                updates.incomplete() -> "部分站点更新失败"
+                changes.isEmpty() -> "站点已是最新版本"
+                else -> null
+            }
+            changes to notice
+        }
+    }
+}
+
 @Composable
-internal fun PluginManager(prefs:ReaderPreferences,initial:List<PluginChange>,checkSoftware:()->Unit,addAtStart:Boolean=false,leave:()->Unit) {
+internal fun PluginManager(prefs:ReaderPreferences,initial:List<PluginChange>,checkSoftware:()->Unit,addAtStart:Boolean=false,enterSite:(String)->Unit={},leave:()->Unit) {
     val context=LocalContext.current
     val version=remember { context.packageManager.getPackageInfo(context.packageName,0).versionName.orEmpty() }
     val scope=rememberCoroutineScope()
@@ -68,6 +113,7 @@ internal fun PluginManager(prefs:ReaderPreferences,initial:List<PluginChange>,ch
     var offer by remember {mutableStateOf<PluginOffer?>(null)}
     var address by rememberSaveable {mutableStateOf<String?>(if(addAtStart) "" else null)}
     var repository by remember {mutableStateOf<List<JSONObject>?>(null)}
+    var repositoryProgress by remember {mutableStateOf<String?>(null)}
     var selected by rememberSaveable {mutableStateOf<String?>(null)}
     var sorting by rememberSaveable {mutableStateOf(false)}
     var managing by rememberSaveable {mutableStateOf(false)}
@@ -119,7 +165,7 @@ internal fun PluginManager(prefs:ReaderPreferences,initial:List<PluginChange>,ch
         BatchSites(prefs,rows) { managing=false; changes=emptyList(); revision++ }
         return
     }
-    if(sorting) { SiteOrderPage(prefs, { sorting=false; address="" }, { found -> changes=found; sorting=false }) { sorting=false; revision++ }; return }
+    if(sorting) { SiteOrderPage(prefs, { sorting=false; address="" }, enterSite, { found -> changes=found; sorting=false }) { sorting=false; revision++ }; return }
     selected?.let { key ->
         val row = rows.firstOrNull { it.getString("key") == key }
         if (row != null) {
@@ -243,8 +289,50 @@ internal fun PluginManager(prefs:ReaderPreferences,initial:List<PluginChange>,ch
     }
     repository?.let{entries->
         val linked = entries.filterNot { it.isNull("linkVersion") }.map { it.getString("key") }
-        AlertDialog(onDismissRequest={repository=null},title={Text(prefs.tr("添加站点"))},text={
+        val installed = rows.associate { it.getString("key") to it.optString("version") }
+        val pending = entries.filter { entry ->
+            val key = entry.optString("key")
+            val current = installed[key]
+            current == null || versionGreater(entry.optString("version"), current)
+        }
+        AlertDialog(onDismissRequest={if(!busy){repository=null;repositoryProgress=null}},title={Text(prefs.tr("添加站点"))},text={
             LazyColumn{
+                if (pending.isNotEmpty()) item {
+                    Button(enabled=!busy,onClick={
+                        work {
+                            var done = 0
+                            var failedCount = 0
+                            repositoryProgress = "$done/${pending.size}"
+                            for (entry in pending) {
+                                try {
+                                    sourceCall(context,prefs.proxy){s,r->
+                                        s.previewRepositoryPlugin(entry.getString("url"),
+                                            if(entry.isNull("sha256")) null else entry.getString("sha256"),
+                                            entry.getString("repositoryUrl"),
+                                            if(entry.isNull("key")) null else entry.getString("key"),version,r)
+                                    }.use { candidate ->
+                                        sourceCall(context,prefs.proxy){s,r->s.confirmPlugin(candidate,AndroidRecoveryBrowser,r)}
+                                    }
+                                } catch (e: CancellationException) { throw e }
+                                catch (_: Exception) { failedCount++ }
+                                done++
+                                repositoryProgress = "$done/${pending.size}"
+                            }
+                            prefs.displayOrder.clear()
+                            revision++
+                            val (found,notice) = checkInstalledPlugins(context,prefs)
+                            changes = found
+                            message = when {
+                                failedCount > 0 -> "部分站点安装失败"
+                                notice != null -> notice
+                                else -> "已全部安装"
+                            }
+                            repository = null
+                            repositoryProgress = null
+                        }
+                    }) { Text(prefs.tr("一键全部安装") + " (${pending.size})") }
+                }
+                repositoryProgress?.let { progress -> item { Text(progress) } }
                 if (linked.isNotEmpty()) item {
                     Text(linked.joinToString(" · "))
                     Button(onClick={

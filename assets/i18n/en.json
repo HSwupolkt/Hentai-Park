@@ -2206,5 +2206,12 @@
   "清除筛选": "Clear filters",
   "已加载 {count} 部": "Loaded {count}",
   "共 {count} 部": "Total {count}",
-  "已隐藏 {count} 部": "Hidden {count}"
+  "已隐藏 {count} 部": "Hidden {count}",
+  "一键全部安装": "Install all",
+  "已全部安装": "All installed",
+  "部分站点安装失败": "Some sites failed to install",
+  "拖动调整分类的顺序；只影响当前子菜单的分类栏。": "Drag to reorder categories; only affects the category row of this tab.",
+  "只检查内置与官方站点。": "Checks built-in and official sites only.",
+  "只检查已添加的第三方站点。": "Checks added third-party sites only.",
+  "检查内置、官方与第三方站点。": "Checks built-in, official and third-party sites."
 }

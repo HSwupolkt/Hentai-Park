@@ -30,7 +30,7 @@ android {
     compileSdk = 36
     ndkVersion = "28.2.13676358"
     defaultConfig {
-        applicationId = "com.hentaipark.hentai_park"
+        applicationId = "com.hentaipark.hentai_park.thirdparty"
         minSdk = 24
         targetSdk = 36
         versionCode = packageVersion[2].toInt()

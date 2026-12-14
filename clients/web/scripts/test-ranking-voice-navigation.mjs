@@ -17,7 +17,7 @@ const data=await mkdtemp(join(tmpdir(),'park-navigation-'));
 const db=new AppDatabase(join(data,'fixture.sqlite')), token=randomUUID(), calls=[];
 const site='https://fixture.invalid/', url=id=>site+encodeURIComponent(id);
 const manifest=(key,category,type,capabilities,extra={})=>({
-  apiVersion:2,key,name:key,version:'0.0.1',minAppVersion:'0.16.1',category,type,
+  apiVersion:2,key,name:key,version:'0.0.1',minAppVersion:'0.17.0',category,type,
   homepage:site,domains:['fixture.invalid'],capabilities,...extra,
 });
 const ranked={rankings:[{key:'top',label:'Paper board',category:'doujin',metric:'Stars'}]};
