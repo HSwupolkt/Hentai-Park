@@ -4,8 +4,10 @@ import 'package:flutter/services.dart';
 import '../../core/localization.dart';
 import '../../core/models.dart';
 import '../../core/settings.dart';
+import '../../engine/source_display_order.dart';
 import '../../engine/source_manager.dart';
 import '../../engine/source_updater.dart';
+import '../../engine/third_party_source_updater.dart';
 import '../nav.dart';
 import '../theme.dart';
 import '../updates/update_prompt.dart';
@@ -66,12 +68,33 @@ class _SourceManagePageState extends State<SourceManagePage>
   bool _batchUninstalling = false;
   final _searchController = TextEditingController();
   String _search = '';
+  late final SourceDisplayOrder _thirdPartySorter;
 
   @override
   void initState() {
     super.initState();
     _tabs = TabController(length: 3, vsync: this);
     _tabs.addListener(_onTabChanged);
+    final sm = SourceManager.instance;
+    _thirdPartySorter = SourceDisplayOrder(
+      ready: () => sm.ready,
+      sources: () => [
+        for (final source in sm.all)
+          if (isThirdPartySource(source) &&
+              source.enabled &&
+              _isDisplayableSource(source))
+            source.key,
+      ],
+      probe: sm.probeDisplayOrder,
+    );
+  }
+
+  bool _isDisplayableSource(InstalledSource source) {
+    final manifest = source.manifest;
+    return manifest != null &&
+        !manifest.metadataOnly &&
+        !manifest.rankingOnly &&
+        !manifest.reverseSearchOnly;
   }
 
   void _onTabChanged() {
@@ -89,6 +112,7 @@ class _SourceManagePageState extends State<SourceManagePage>
   void dispose() {
     _tabs.removeListener(_onTabChanged);
     _tabs.dispose();
+    _thirdPartySorter.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -98,6 +122,8 @@ class _SourceManagePageState extends State<SourceManagePage>
     final sm = SourceManager.instance;
     final settings = AppSettings.instance;
     final updates = widget.updater ?? SourceUpdater.instance;
+    final thirdPartyUpdates = ThirdPartySourceUpdater.instance;
+    final thirdPartyTab = _tab == 2;
     return Scaffold(
       appBar: AppBar(
         title: Text(tr('站点管理')),
@@ -118,34 +144,65 @@ class _SourceManagePageState extends State<SourceManagePage>
       ),
       body: SettingsBody(
         child: ListenableBuilder(
-          listenable: Listenable.merge([sm, settings, updates]),
+          listenable: Listenable.merge([
+            sm,
+            settings,
+            updates,
+            thirdPartyUpdates,
+            _thirdPartySorter,
+          ]),
           builder: (context, _) {
             final all = sm.all;
             final scoped = switch (_tab) {
-              1 => all.where((s) => s.origin != 'url'),
-              2 => all.where((s) => s.origin == 'url'),
-              _ => all.where((_) => true),
+              1 => all.where((s) => s.origin != 'url').toList(),
+              2 => all.where((s) => s.origin == 'url').toList(),
+              _ => all.toList(),
             };
-            final filtered = _tab == 2
-                ? filterSourcesByQuery(scoped, _search)
-                : scoped.toList();
-            final list = _category == null
-                ? filtered
-                : filtered
+            final categories = thirdPartyTab
+                ? settings.domainOrder
                       .where(
-                        (s) =>
-                            (s.manifest?.category ?? SourceCategory.other) ==
-                            _category,
+                        (category) => scoped.any(
+                          (s) =>
+                              (s.manifest?.category ?? SourceCategory.other) ==
+                              category,
+                        ),
                       )
-                      .toList();
+                      .toList()
+                : settings.domainOrder;
+            final activeCategory = categories.contains(_category)
+                ? _category
+                : null;
+            var filtered = thirdPartyTab
+                ? filterSourcesByQuery(scoped, _search)
+                : scoped;
+            if (activeCategory != null) {
+              filtered = filtered
+                  .where(
+                    (s) =>
+                        (s.manifest?.category ?? SourceCategory.other) ==
+                        activeCategory,
+                  )
+                  .toList();
+            }
+            final list = thirdPartyTab
+                ? _thirdPartySorter.apply(
+                    filtered,
+                    key: (s) => s.key,
+                    group: (s) =>
+                        s.enabled && s.ready && _isDisplayableSource(s)
+                        ? (s.manifest?.category ?? SourceCategory.other).name
+                        : null,
+                  )
+                : filtered;
             return ReorderableListView.builder(
               padding: const EdgeInsets.fromLTRB(0, 8, 0, 96),
               header: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SourceDisplayOrderControls(
-                    sorter: sm.displayOrder,
+                    sorter: thirdPartyTab ? _thirdPartySorter : sm.displayOrder,
                     loaded: sm.loaded,
+                    thirdPartyOnly: thirdPartyTab,
                   ),
                   if (_tab == 2 && all.any((s) => s.origin == 'url'))
                     RowGroup(
@@ -183,23 +240,45 @@ class _SourceManagePageState extends State<SourceManagePage>
                           child: Text(tr('分类顺序')),
                         ),
                         trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () => Nav.push(context, const DomainOrderPage()),
+                        onTap: () => Nav.push(
+                          context,
+                          DomainOrderPage(
+                            onlyCategories: thirdPartyTab
+                                ? categories.toSet()
+                                : null,
+                          ),
+                        ),
                       ),
                       ListTile(
                         leading: const Icon(Icons.restore_rounded),
                         trailing: const Icon(Icons.chevron_right_rounded),
                         title: SelectionContainer.disabled(
-                          child: Text(tr('恢复站点默认顺序')),
+                          child: Text(
+                            tr(thirdPartyTab ? '恢复第三方站点默认顺序' : '恢复站点默认顺序'),
+                          ),
                         ),
                         subtitle: SelectionContainer.disabled(
-                          child: Text(tr('按内容质量、站点口碑和接入完整度推荐排列。')),
+                          child: Text(
+                            tr(
+                              thirdPartyTab
+                                  ? '按分类顺序和站点名称排列第三方站点，不影响内置站点。'
+                                  : '按内容质量、站点口碑和接入完整度推荐排列。',
+                            ),
+                          ),
                         ),
                         onTap: () => confirmReset(
                           context,
-                          title: '恢复站点默认顺序',
-                          message: '将替换当前手动排列的站点顺序，是否继续？',
+                          title: thirdPartyTab ? '恢复第三方站点默认顺序' : '恢复站点默认顺序',
+                          message: thirdPartyTab
+                              ? '将按分类顺序和站点名称重新排列第三方站点，不影响内置站点，是否继续？'
+                              : '将替换当前手动排列的站点顺序，是否继续？',
                           reset: () async {
-                            sm.resetOrderToDefault();
+                            if (thirdPartyTab) {
+                              _thirdPartySorter.invalidate();
+                              sm.resetThirdPartyOrder();
+                            } else {
+                              sm.resetOrderToDefault();
+                            }
                             await sm.flush();
                           },
                         ),
@@ -208,58 +287,146 @@ class _SourceManagePageState extends State<SourceManagePage>
                   ),
                   RowGroup(
                     title: tr('检查更新'),
-                    children: [
-                      SwitchListTile.adaptive(
-                        title: SelectionContainer.disabled(
-                          child: Text(tr('启动时检查插件更新')),
-                        ),
-                        subtitle: SelectionContainer.disabled(
-                          child: Text(tr('每次启动检查官方插件，有更新时提示，确认后才安装。')),
-                        ),
-                        value: settings.autoSourceUpdates,
-                        onChanged: (value) =>
-                            settings.autoSourceUpdates = value,
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                        child: OutlinedButton.icon(
-                          onPressed: updates.running
-                              ? null
-                              : () => _update(context, updates),
-                          icon: updates.running
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.system_update_alt_rounded),
-                          label: SelectionContainer.disabled(
-                            child: Text(
-                              tr(updates.running ? '正在检查官方站点更新…' : '立即检查更新'),
+                    children: thirdPartyTab
+                        ? [
+                            SwitchListTile.adaptive(
+                              title: SelectionContainer.disabled(
+                                child: Text(tr('启动时检查第三方站点更新')),
+                              ),
+                              subtitle: SelectionContainer.disabled(
+                                child: Text(
+                                  tr('每次启动检查已添加的第三方站点，有更新时在本页提示，确认后才安装。'),
+                                ),
+                              ),
+                              value: settings.autoThirdPartySourceUpdates,
+                              onChanged: (value) =>
+                                  settings.autoThirdPartySourceUpdates = value,
                             ),
-                          ),
-                        ),
-                      ),
-                      if (updates.lastResult?.available.isNotEmpty ?? false)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                          child: OutlinedButton.icon(
-                            onPressed: updates.running
-                                ? null
-                                : () => _update(context, updates),
-                            icon: const Icon(Icons.new_releases_outlined),
-                            label: SelectionContainer.disabled(
-                              child: Text(
-                                tr('发现 {count} 个插件更新', {
-                                  'count': updates.lastResult!.available.length,
-                                }),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                              child: OutlinedButton.icon(
+                                onPressed: thirdPartyUpdates.running
+                                    ? null
+                                    : () => _updateThirdParty(
+                                        context,
+                                        thirdPartyUpdates,
+                                      ),
+                                icon: thirdPartyUpdates.running
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.system_update_alt_rounded,
+                                      ),
+                                label: SelectionContainer.disabled(
+                                  child: Text(
+                                    tr(
+                                      thirdPartyUpdates.running
+                                          ? '正在检查第三方站点更新…'
+                                          : '立即检查更新',
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                        ),
-                    ],
+                            if (thirdPartyUpdates.pending.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  0,
+                                  16,
+                                  12,
+                                ),
+                                child: OutlinedButton.icon(
+                                  onPressed: thirdPartyUpdates.running
+                                      ? null
+                                      : () => _showThirdPartyUpdates(
+                                          context,
+                                          thirdPartyUpdates,
+                                        ),
+                                  icon: const Icon(Icons.new_releases_outlined),
+                                  label: SelectionContainer.disabled(
+                                    child: Text(
+                                      tr('发现 {count} 个第三方站点更新', {
+                                        'count':
+                                            thirdPartyUpdates.pending.length,
+                                      }),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ]
+                        : [
+                            SwitchListTile.adaptive(
+                              title: SelectionContainer.disabled(
+                                child: Text(tr('启动时检查插件更新')),
+                              ),
+                              subtitle: SelectionContainer.disabled(
+                                child: Text(tr('每次启动检查官方插件，有更新时提示，确认后才安装。')),
+                              ),
+                              value: settings.autoSourceUpdates,
+                              onChanged: (value) =>
+                                  settings.autoSourceUpdates = value,
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                              child: OutlinedButton.icon(
+                                onPressed: updates.running
+                                    ? null
+                                    : () => _update(context, updates),
+                                icon: updates.running
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.system_update_alt_rounded,
+                                      ),
+                                label: SelectionContainer.disabled(
+                                  child: Text(
+                                    tr(
+                                      updates.running
+                                          ? '正在检查官方站点更新…'
+                                          : '立即检查更新',
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (updates.lastResult?.available.isNotEmpty ??
+                                false)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  0,
+                                  16,
+                                  12,
+                                ),
+                                child: OutlinedButton.icon(
+                                  onPressed: updates.running
+                                      ? null
+                                      : () => _update(context, updates),
+                                  icon: const Icon(Icons.new_releases_outlined),
+                                  label: SelectionContainer.disabled(
+                                    child: Text(
+                                      tr('发现 {count} 个插件更新', {
+                                        'count': updates
+                                            .lastResult!
+                                            .available
+                                            .length,
+                                      }),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                   ),
                   if (_tab == 2)
                     Padding(
@@ -318,13 +485,13 @@ class _SourceManagePageState extends State<SourceManagePage>
                       children: [
                         SelectionChip(
                           label: tr('全部'),
-                          selected: _category == null,
+                          selected: activeCategory == null,
                           onSelected: (_) => setState(() => _category = null),
                         ),
-                        for (final category in settings.domainOrder)
+                        for (final category in categories)
                           SelectionChip(
                             label: category.label,
-                            selected: _category == category,
+                            selected: activeCategory == category,
                             onSelected: (_) =>
                                 setState(() => _category = category),
                           ),
@@ -348,10 +515,26 @@ class _SourceManagePageState extends State<SourceManagePage>
                 ],
               ),
               itemCount: list.length,
-              onReorderItem: (oldIndex, newIndex) => sm.reorder(
-                all.indexOf(list[oldIndex]),
-                all.indexOf(list[newIndex]),
-              ),
+              onReorderItem: (oldIndex, newIndex) {
+                if (thirdPartyTab) {
+                  _thirdPartySorter.invalidate();
+                  final scope = all.where(isThirdPartySource).toList();
+                  final from = scope.indexWhere(
+                    (source) => source.key == list[oldIndex].key,
+                  );
+                  final to = scope.indexWhere(
+                    (source) => source.key == list[newIndex].key,
+                  );
+                  if (from >= 0 && to >= 0) {
+                    sm.reorderWithinOrigin('url', from, to);
+                  }
+                  return;
+                }
+                sm.reorder(
+                  all.indexOf(list[oldIndex]),
+                  all.indexOf(list[newIndex]),
+                );
+              },
               itemBuilder: (context, i) {
                 final s = list[i];
                 final m = s.manifest;
@@ -398,7 +581,12 @@ class _SourceManagePageState extends State<SourceManagePage>
                             ),
                           Switch.adaptive(
                             value: s.enabled,
-                            onChanged: (v) => sm.setEnabled(s.key, v),
+                            onChanged: (v) {
+                              if (thirdPartyTab) {
+                                _thirdPartySorter.invalidate(s.key);
+                              }
+                              sm.setEnabled(s.key, v);
+                            },
                           ),
                           if (m != null)
                             const Icon(Icons.chevron_right_rounded),
@@ -480,6 +668,67 @@ class _SourceManagePageState extends State<SourceManagePage>
     }
   }
 
+  Future<void> _updateThirdParty(
+    BuildContext context,
+    ThirdPartySourceUpdater updates,
+  ) async {
+    try {
+      final result = await updates.checkNow();
+      if (!context.mounted) return;
+      if (result.available.isEmpty) {
+        if (result.failures.isEmpty) {
+          context.toast(tr('第三方站点已是最新版本'));
+        } else {
+          context.toast(
+            tr('检查完成，{count} 个站点检查失败', {'count': result.failures.length}),
+          );
+        }
+        return;
+      }
+      await _showThirdPartyUpdates(context, updates);
+    } catch (_) {
+      if (context.mounted) {
+        context.toast(tr('无法检查第三方站点更新，请检查网络后重试'));
+      }
+    }
+  }
+
+  Future<void> _showThirdPartyUpdates(
+    BuildContext context,
+    ThirdPartySourceUpdater updates,
+  ) async {
+    final available = updates.pending;
+    if (available.isEmpty) return;
+    final selected = await showDialog<Set<String>>(
+      context: context,
+      builder: (_) => _ThirdPartyUpdateDialog(candidates: available),
+    );
+    if (selected == null || selected.isEmpty || !context.mounted) return;
+    final candidates = available
+        .where((candidate) => selected.contains(candidate.key))
+        .toList();
+    final ThirdPartyUpdateResult applied;
+    try {
+      applied = await updates.applyUpdates(candidates);
+    } catch (_) {
+      if (context.mounted) {
+        context.toast(tr('更新失败：{count} 个', {'count': candidates.length}));
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    if (applied.updated.isNotEmpty) {
+      context.toast(
+        tr('安装完成：成功 {ok} 个，失败 {failed} 个', {
+          'ok': applied.updated.length,
+          'failed': applied.failures.length,
+        }),
+      );
+    } else if (applied.failures.isNotEmpty) {
+      context.toast(tr('更新失败：{count} 个', {'count': applied.failures.length}));
+    }
+  }
+
   Future<void> _install(BuildContext context) async {
     final url = await showDialog<String>(
       context: context,
@@ -500,6 +749,120 @@ class _SourceManagePageState extends State<SourceManagePage>
         context.toast(tr('安装失败：{value0}', {'value0': e.asSourceError.message}));
       }
     }
+  }
+}
+
+class _ThirdPartyUpdateDialog extends StatefulWidget {
+  const _ThirdPartyUpdateDialog({required this.candidates});
+
+  final List<ThirdPartyUpdateCandidate> candidates;
+
+  @override
+  State<_ThirdPartyUpdateDialog> createState() =>
+      _ThirdPartyUpdateDialogState();
+}
+
+class _ThirdPartyUpdateDialogState extends State<_ThirdPartyUpdateDialog> {
+  late final Set<String> _selected = {
+    for (final candidate in widget.candidates) candidate.key,
+  };
+
+  bool get _allSelected => _selected.length == widget.candidates.length;
+
+  void _toggleAll(bool? value) {
+    setState(() {
+      _selected.clear();
+      if (value == true) {
+        _selected.addAll(widget.candidates.map((candidate) => candidate.key));
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(tr('第三方站点更新')),
+      content: SizedBox(
+        width: 420,
+        height: MediaQuery.sizeOf(context).height * 0.55,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              tr('发现 {count} 个第三方站点可更新', {'count': widget.candidates.length}),
+              style: context.text.bodySmall?.copyWith(
+                color: context.colors.onSurfaceVariant,
+              ),
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: _allSelected,
+              onChanged: _toggleAll,
+              title: SelectionContainer.disabled(child: Text(tr('全选'))),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView.builder(
+                itemCount: widget.candidates.length,
+                itemBuilder: (context, i) {
+                  final candidate = widget.candidates[i];
+                  return CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: _selected.contains(candidate.key),
+                    onChanged: (value) {
+                      setState(() {
+                        if (value == true) {
+                          _selected.add(candidate.key);
+                        } else {
+                          _selected.remove(candidate.key);
+                        }
+                      });
+                    },
+                    title: SelectionContainer.disabled(
+                      child: Text(
+                        candidate.name,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    subtitle: SelectionContainer.disabled(
+                      child: Text(
+                        'v${candidate.version} → v${candidate.nextVersion}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              tr('站点脚本会以你的身份访问上述站点。只更新你信任的来源。'),
+              style: context.text.bodySmall?.copyWith(
+                color: context.colors.error,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: SelectionContainer.disabled(child: Text(tr('取消'))),
+        ),
+        FilledButton(
+          onPressed: _selected.isEmpty
+              ? null
+              : () => Navigator.pop(context, Set<String>.of(_selected)),
+          child: SelectionContainer.disabled(child: Text(tr('更新所选'))),
+        ),
+      ],
+    );
   }
 }
 

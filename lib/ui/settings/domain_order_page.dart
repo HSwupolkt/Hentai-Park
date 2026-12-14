@@ -1,23 +1,48 @@
 import 'package:flutter/material.dart';
 
 import '../../core/localization.dart';
+import '../../core/models.dart';
 import '../../core/settings.dart';
 import '../kit/kit.dart';
 import '../widgets/confirm_reset.dart';
 
 class DomainOrderPage extends StatelessWidget {
-  const DomainOrderPage({super.key});
+  const DomainOrderPage({super.key, this.onlyCategories});
+
+  /// When set, only these categories are shown and reordered. Their slots in
+  /// the global order are swapped, so built-in categories never move.
+  final Set<SourceCategory>? onlyCategories;
 
   @override
   Widget build(BuildContext context) {
     final settings = AppSettings.instance;
+    final scoped = onlyCategories;
     return Scaffold(
       appBar: AppBar(title: Text(tr('分类顺序'))),
       body: SettingsBody(
         child: ListenableBuilder(
           listenable: settings.domain(SettingsDomain.appearance),
           builder: (context, _) {
-            final domains = settings.domainOrder;
+            final all = settings.domainOrder;
+            final domains = scoped == null
+                ? all
+                : all.where(scoped.contains).toList();
+            void applyOrder(List<SourceCategory> next) {
+              if (scoped == null) {
+                settings.domainOrder = next;
+                return;
+              }
+              final positions = [
+                for (var i = 0; i < all.length; i++)
+                  if (scoped.contains(all[i])) i,
+              ];
+              final merged = all.toList();
+              for (var i = 0; i < positions.length; i++) {
+                merged[positions[i]] = next[i];
+              }
+              settings.domainOrder = merged;
+            }
+
             return ReorderableListView.builder(
               padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
               buildDefaultDragHandles: false,
@@ -31,7 +56,13 @@ class DomainOrderPage extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(tr('拖动调整分类的顺序；发现页、搜索和分类栏都会按这个顺序排列。')),
+                    Text(
+                      tr(
+                        scoped == null
+                            ? '拖动调整分类的顺序；发现页、搜索和分类栏都会按这个顺序排列。'
+                            : '拖动调整第三方站点分类的顺序；内置站点分类的位置保持不变。',
+                      ),
+                    ),
                     const SizedBox(height: 8),
                     Align(
                       alignment: AlignmentDirectional.centerEnd,
@@ -39,10 +70,19 @@ class DomainOrderPage extends StatelessWidget {
                         onPressed: () => confirmReset(
                           context,
                           title: '恢复默认顺序',
-                          message: '将替换当前手动排列的分类顺序，是否继续？',
+                          message: scoped == null
+                              ? '将替换当前手动排列的分类顺序，是否继续？'
+                              : '将恢复第三方站点分类的默认相对顺序，不影响内置站点，是否继续？',
                           reset: () async {
-                            settings.domainOrder =
-                                AppSettings.defaultDomainOrder;
+                            if (scoped == null) {
+                              settings.domainOrder =
+                                  AppSettings.defaultDomainOrder;
+                            } else {
+                              final defaults = AppSettings.defaultDomainOrder
+                                  .where(scoped.contains)
+                                  .toList();
+                              applyOrder(defaults);
+                            }
                             await settings.flush();
                           },
                         ),
@@ -56,8 +96,9 @@ class DomainOrderPage extends StatelessWidget {
               ),
               itemCount: domains.length,
               onReorderItem: (from, to) {
-                domains.insert(to, domains.removeAt(from));
-                settings.domainOrder = domains;
+                final next = domains.toList();
+                next.insert(to, next.removeAt(from));
+                applyOrder(next);
               },
               itemBuilder: (context, index) => HairlineItem(
                 key: ValueKey(domains[index]),

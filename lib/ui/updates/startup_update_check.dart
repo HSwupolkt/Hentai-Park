@@ -7,6 +7,7 @@ import '../../core/app_lock.dart';
 import '../../core/settings.dart';
 import '../../engine/app_updater.dart';
 import '../../engine/source_updater.dart';
+import '../../engine/third_party_source_updater.dart';
 import 'update_prompt.dart';
 
 /// 启动检查先完成软件和插件检查，再按优先级等待用户逐项确认。
@@ -16,6 +17,7 @@ class StartupUpdateCheck extends StatefulWidget {
     required this.child,
     this.appUpdater,
     this.sourceUpdater,
+    this.thirdPartyUpdater,
     this.visibilityChanges,
     this.canPrompt,
   });
@@ -23,6 +25,7 @@ class StartupUpdateCheck extends StatefulWidget {
   final Widget child;
   final AppUpdater? appUpdater;
   final SourceUpdater? sourceUpdater;
+  final ThirdPartySourceUpdater? thirdPartyUpdater;
   final Listenable? visibilityChanges;
   final bool Function()? canPrompt;
 
@@ -48,6 +51,7 @@ class _StartupUpdateCheckState extends State<StartupUpdateCheck>
   late bool _foreground;
   late bool _appEnabled;
   late bool _sourcesEnabled;
+  late bool _thirdPartyEnabled;
   ModalRoute<dynamic>? _route;
   bool _showing = false;
   bool _drainScheduled = false;
@@ -59,6 +63,8 @@ class _StartupUpdateCheckState extends State<StartupUpdateCheck>
   AppUpdater get _appUpdater => widget.appUpdater ?? AppUpdater.instance;
   SourceUpdater get _sourceUpdater =>
       widget.sourceUpdater ?? SourceUpdater.instance;
+  ThirdPartySourceUpdater get _thirdPartyUpdater =>
+      widget.thirdPartyUpdater ?? ThirdPartySourceUpdater.instance;
 
   @override
   void initState() {
@@ -68,6 +74,7 @@ class _StartupUpdateCheckState extends State<StartupUpdateCheck>
     _foreground = state == null || state == AppLifecycleState.resumed;
     _appEnabled = AppSettings.instance.autoAppUpdates;
     _sourcesEnabled = AppSettings.instance.autoSourceUpdates;
+    _thirdPartyEnabled = AppSettings.instance.autoThirdPartySourceUpdates;
     _visibilityChanges = widget.visibilityChanges ?? AppLock.instance;
     _visibilityChanges.addListener(_scheduleDrain);
     _settings.addListener(_settingsChanged);
@@ -82,6 +89,7 @@ class _StartupUpdateCheckState extends State<StartupUpdateCheck>
     // 软件版本是用户需要优先处理的更新，插件检查在它完成后开始。
     await _checkApp();
     await _checkSources(force: true);
+    unawaited(_checkThirdPartySources());
     if (!mounted) return;
     _initialChecksComplete = true;
     _scheduleDrain();
@@ -110,6 +118,7 @@ class _StartupUpdateCheckState extends State<StartupUpdateCheck>
   final _settings = AppSettings.instance.watch(const {
     'autoAppUpdates',
     'autoSourceUpdates',
+    'autoThirdPartySourceUpdates',
   });
 
   void _settingsChanged() {
@@ -118,6 +127,7 @@ class _StartupUpdateCheckState extends State<StartupUpdateCheck>
     if (_sourcesEnabled && !settings.autoSourceUpdates) _sourceGeneration++;
     _appEnabled = settings.autoAppUpdates;
     _sourcesEnabled = settings.autoSourceUpdates;
+    _thirdPartyEnabled = settings.autoThirdPartySourceUpdates;
     _pending.removeWhere(
       (item) => item.app != null ? !_appEnabled : !_sourcesEnabled,
     );
@@ -135,6 +145,17 @@ class _StartupUpdateCheckState extends State<StartupUpdateCheck>
       _scheduleDrain();
     } catch (_) {
       // 自动检查失败静默；用户可在设置中手动重试。
+    }
+  }
+
+  Future<void> _checkThirdPartySources() async {
+    if (!_thirdPartyEnabled) return;
+    try {
+      // Silent launch check; the third-party tab reads lastResult and offers
+      // the confirmation UI when the user opens it.
+      await _thirdPartyUpdater.checkNow();
+    } catch (_) {
+      // Automatic checks stay silent; the tab has a manual retry.
     }
   }
 

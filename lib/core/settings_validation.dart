@@ -34,6 +34,7 @@ void validateSettings(Map<String, dynamic> values) {
     'novelAnimate',
     'downloadWifiOnly',
     'autoSourceUpdates',
+    'autoThirdPartySourceUpdates',
     'autoAppUpdates',
     'autoDownloadNew',
     'deleteAfterRead',

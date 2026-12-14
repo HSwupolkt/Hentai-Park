@@ -21,10 +21,14 @@ class SourceDisplayOrderControls extends StatelessWidget {
     super.key,
     required this.sorter,
     required this.loaded,
+    this.thirdPartyOnly = false,
   });
 
   final SourceDisplayOrder sorter;
   final bool loaded;
+
+  /// The third-party tab must probe and sort only URL-installed sources.
+  final bool thirdPartyOnly;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -45,11 +49,15 @@ class SourceDisplayOrderControls extends StatelessWidget {
         children: [
           ListTile(
             leading: const Icon(Icons.speed_rounded),
-            title: SelectionContainer.disabled(child: Text(tr('站点测速排序'))),
+            title: SelectionContainer.disabled(
+              child: Text(tr(thirdPartyOnly ? '第三方站点测速排序' : '站点测速排序')),
+            ),
             subtitle: SelectionContainer.disabled(
               child: Text(
                 tr(
-                  '仅手动探测一次，按列表可用性和加载耗时调整资源站点的显示顺序；不改变默认或手动顺序，不含排行榜与反搜。结果仅本次运行有效。',
+                  thirdPartyOnly
+                      ? '仅手动探测一次，按列表可用性和加载耗时调整第三方站点的显示顺序；不影响内置站点，结果仅本次运行有效。'
+                      : '仅手动探测一次，按列表可用性和加载耗时调整资源站点的显示顺序；不改变默认或手动顺序，不含排行榜与反搜。结果仅本次运行有效。',
                 ),
               ),
             ),

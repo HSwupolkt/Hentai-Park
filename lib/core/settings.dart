@@ -168,6 +168,7 @@ enum SettingsDomain {
   maintenance({
     'logMode',
     'autoSourceUpdates',
+    'autoThirdPartySourceUpdates',
     'autoAppUpdates',
     'ignoredAppUpdate',
     'ignoredSourceUpdates',
@@ -708,6 +709,13 @@ class AppSettings extends ChangeNotifier {
   /// Check official plugins at launch; installing requires user confirmation.
   bool get autoSourceUpdates => _get('autoSourceUpdates', true);
   set autoSourceUpdates(bool v) => _set('autoSourceUpdates', v);
+
+  /// Check installed third-party plugins at launch. Results are shown on the
+  /// third-party management tab, and installing still requires confirmation.
+  bool get autoThirdPartySourceUpdates =>
+      _get('autoThirdPartySourceUpdates', true);
+  set autoThirdPartySourceUpdates(bool v) =>
+      _set('autoThirdPartySourceUpdates', v);
 
   /// Check the installed application's version at launch without downloading it.
   bool get autoAppUpdates => _get('autoAppUpdates', true);

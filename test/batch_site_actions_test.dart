@@ -44,6 +44,21 @@ void main() {
     expect(candidates.map((e) => e.key), ['newer', 'missing']);
   });
 
+  test('scoped reorder moves only third-party entries', () {
+    final list = [
+      installed('builtin', '1.0.0', origin: 'builtin'),
+      installed('a', '1.0.0'),
+      installed('official', '1.0.0', origin: 'official'),
+      installed('c', '1.0.0'),
+    ];
+
+    final next = SourceManager.reorderOriginSubset(list, 'url', 0, 1);
+
+    expect(next.map((source) => source.key), ['builtin', 'c', 'official', 'a']);
+    expect(next[0].origin, 'builtin');
+    expect(next[2].origin, 'official');
+  });
+
   test('third-party search matches name and key case-insensitively', () {
     final sources = [
       installed('alpha-site', '1.0.0'),

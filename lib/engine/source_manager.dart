@@ -81,6 +81,28 @@ class SourceManager extends _SourceRegistry
   static bool isNewer(String candidate, String installed) =>
       compareReleaseVersions(candidate, installed) > 0;
 
+  /// Moves one source inside its origin subset without changing the positions
+  /// of sources from other origins. Shared by the scoped UI and tests.
+  @visibleForTesting
+  static List<InstalledSource> reorderOriginSubset(
+    List<InstalledSource> list,
+    String origin,
+    int oldIndex,
+    int newIndex,
+  ) {
+    final scoped = list.where((source) => source.origin == origin).toList();
+    if (oldIndex < 0 || oldIndex >= scoped.length || newIndex < 0) {
+      return list;
+    }
+    final item = scoped.removeAt(oldIndex);
+    scoped.insert(newIndex.clamp(0, scoped.length), item);
+    var index = 0;
+    return [
+      for (final source in list)
+        if (source.origin == origin) scoped[index++] else source,
+    ];
+  }
+
   static void validateImport(Map<String, dynamic> json) =>
       _validateImport(json);
 }
@@ -203,6 +225,12 @@ abstract class _SourceRegistry extends ChangeNotifier {
   }
 
   void _invalidateDisplayOrder() => _displayOrder?.invalidate();
+
+  /// Exposes the same probe used by the global display sorter so a scoped
+  /// sorter (for example, third-party only) can reuse it without touching the
+  /// home page's display order.
+  Future<void> probeDisplayOrder(String key, CancelToken token) =>
+      _probeDisplayOrder(key, token);
 
   bool _resourceSource(InstalledSource source) =>
       source.manifest != null &&
@@ -380,6 +408,40 @@ abstract class _SourceRegistry extends ChangeNotifier {
     final item = list.removeAt(oldIndex);
     list.insert(newIndex, item);
     _saveOrder(list);
+  }
+
+  /// Reorders only sources with [origin] while keeping every other source at
+  /// its current position. Used by the third-party management tab so dragging
+  /// a third-party row cannot move built-in or official rows.
+  void reorderWithinOrigin(String origin, int oldIndex, int newIndex) {
+    _saveOrder(
+      SourceManager.reorderOriginSubset(all, origin, oldIndex, newIndex),
+    );
+  }
+
+  /// Resets only third-party ordering, using category order and display name.
+  /// Built-in/official positions and relative order remain untouched.
+  void resetThirdPartyOrder() {
+    final list = all;
+    final thirdParty = list.where((s) => s.origin == 'url').toList();
+    if (thirdParty.isEmpty) return;
+    final order = AppSettings.instance.domainOrder;
+    int categoryRank(InstalledSource source) {
+      final category = source.manifest?.category ?? SourceCategory.other;
+      final index = order.indexOf(category);
+      return index < 0 ? order.length : index;
+    }
+
+    thirdParty.sort((a, b) {
+      final byCategory = categoryRank(a).compareTo(categoryRank(b));
+      if (byCategory != 0) return byCategory;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    var index = 0;
+    _saveOrder([
+      for (final source in list)
+        if (source.origin == 'url') thirdParty[index++] else source,
+    ]);
   }
 
   /// The bundled index is the sole source of official default ordering.
