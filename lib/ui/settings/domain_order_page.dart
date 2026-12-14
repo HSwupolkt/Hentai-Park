@@ -23,24 +23,18 @@ class DomainOrderPage extends StatelessWidget {
         child: ListenableBuilder(
           listenable: settings.domain(SettingsDomain.appearance),
           builder: (context, _) {
-            final all = settings.domainOrder;
+            final all = scoped == null
+                ? settings.domainOrder
+                : settings.thirdPartyDomainOrder;
             final domains = scoped == null
                 ? all
                 : all.where(scoped.contains).toList();
             void applyOrder(List<SourceCategory> next) {
               if (scoped == null) {
                 settings.domainOrder = next;
-                return;
+              } else {
+                settings.thirdPartyDomainOrder = next;
               }
-              final positions = [
-                for (var i = 0; i < all.length; i++)
-                  if (scoped.contains(all[i])) i,
-              ];
-              final merged = all.toList();
-              for (var i = 0; i < positions.length; i++) {
-                merged[positions[i]] = next[i];
-              }
-              settings.domainOrder = merged;
             }
 
             return ReorderableListView.builder(

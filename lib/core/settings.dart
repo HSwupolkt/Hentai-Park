@@ -43,6 +43,7 @@ enum SettingsDomain {
     'albumCollapsed',
     'desktopScale',
     'domainOrder',
+    'thirdPartyDomainOrder',
     'homeCategories',
     'homeDimension',
     'homeMedia',
@@ -484,6 +485,36 @@ class AppSettings extends ChangeNotifier {
   set domainOrder(List<SourceCategory> value) => _set('domainOrder', [
     for (final category in {...value, ...defaultDomainOrder}) category.name,
   ]);
+
+  /// Category order used only by the third-party management tab. Keeping it
+  /// separate means reordering third-party categories never moves built-in
+  /// categories on the home page.
+  List<SourceCategory> get thirdPartyDomainOrder {
+    final raw = _v['thirdPartyDomainOrder'];
+    final categories = {for (final c in SourceCategory.values) c.name: c};
+    final order = {
+      if (raw is List)
+        for (final name in raw)
+          if (categories.containsKey(name)) categories[name]!,
+    }.toList();
+    for (var i = 0; i < defaultDomainOrder.length; i++) {
+      final category = defaultDomainOrder[i];
+      if (order.contains(category)) continue;
+      final previous = defaultDomainOrder.take(i).toList().reversed;
+      final anchor = previous.where(order.contains).firstOrNull;
+      if (anchor != null) {
+        order.insert(order.indexOf(anchor) + 1, category);
+      } else {
+        order.insert(0, category);
+      }
+    }
+    return order;
+  }
+
+  set thirdPartyDomainOrder(List<SourceCategory> value) =>
+      _set('thirdPartyDomainOrder', [
+        for (final category in {...value, ...defaultDomainOrder}) category.name,
+      ]);
 
   ContentDimension get homeDimension => ContentDimension.values.firstWhere(
     (dimension) => dimension.name == _v['homeDimension'],

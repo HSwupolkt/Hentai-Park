@@ -425,7 +425,7 @@ abstract class _SourceRegistry extends ChangeNotifier {
     final list = all;
     final thirdParty = list.where((s) => s.origin == 'url').toList();
     if (thirdParty.isEmpty) return;
-    final order = AppSettings.instance.domainOrder;
+    final order = AppSettings.instance.thirdPartyDomainOrder;
     int categoryRank(InstalledSource source) {
       final category = source.manifest?.category ?? SourceCategory.other;
       final index = order.indexOf(category);

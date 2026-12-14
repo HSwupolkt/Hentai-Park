@@ -196,7 +196,9 @@ void validateSettings(Map<String, dynamic> values) {
     }
     if (key == 'proxy' || key == 'downloadDirectory') valid = value is String;
     if (stringLists.contains(key)) valid = stringList(value);
-    if (key == 'domainOrder') valid = value is List;
+    if (key == 'domainOrder' || key == 'thirdPartyDomainOrder') {
+      valid = value is List;
+    }
     if (key == 'translateTargets') {
       valid =
           stringList(value) &&

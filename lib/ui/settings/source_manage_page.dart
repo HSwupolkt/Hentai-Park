@@ -158,8 +158,11 @@ class _SourceManagePageState extends State<SourceManagePage>
               2 => all.where((s) => s.origin == 'url').toList(),
               _ => all.toList(),
             };
+            final categoryOrder = thirdPartyTab
+                ? settings.thirdPartyDomainOrder
+                : settings.domainOrder;
             final categories = thirdPartyTab
-                ? settings.domainOrder
+                ? categoryOrder
                       .where(
                         (category) => scoped.any(
                           (s) =>
@@ -168,7 +171,7 @@ class _SourceManagePageState extends State<SourceManagePage>
                         ),
                       )
                       .toList()
-                : settings.domainOrder;
+                : categoryOrder;
             final activeCategory = categories.contains(_category)
                 ? _category
                 : null;
@@ -538,7 +541,9 @@ class _SourceManagePageState extends State<SourceManagePage>
               itemBuilder: (context, i) {
                 final s = list[i];
                 final m = s.manifest;
-                final probe = sm.displayOrder.results[s.key];
+                final probe = thirdPartyTab
+                    ? _thirdPartySorter.results[s.key]
+                    : sm.displayOrder.results[s.key];
                 return HairlineItem(
                   key: ValueKey(s.key),
                   child: ListTile(
