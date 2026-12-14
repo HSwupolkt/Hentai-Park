@@ -1,5 +1,8 @@
 name: Build APK (fix branch)
 on:
+  push:
+    branches: ['fix/hls-inline-list']
+    paths: ['.github/workflows/build-apk-fix.yml']
   workflow_dispatch:
 permissions:
   contents: read
