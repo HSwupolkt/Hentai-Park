@@ -1312,7 +1312,7 @@
   "站点数据存储不可用": "El almacenamiento de datos del sitio no está disponible",
   "站点图标": "Icono del sitio",
   "站点管理": "Gestionar sitios",
-  "站点脚本会以你的身份访问上述站点。只安装你信任的来源。": "El script del sitio accederá a los sitios anteriores en tu nombre. Instala solo desde fuentes de confianza.",
+  "站点脚本会以你的身份访问上述站点。只安装你信任的来源。": "Los scripts de los sitios acceden a esos sitios en tu nombre. Instala solo fuentes de confianza.",
   "站点设置 {value0}": "Ajustes del sitio {value0}",
   "站点返回了无效结果": "El sitio devolvió un resultado no válido",
   "第三方站点": "Sitio de terceros",
@@ -2213,5 +2213,12 @@
   "拖动调整分类的顺序；只影响当前子菜单的分类栏。": "Arrastra para ordenar las categorías; solo afecta a la fila de categorías de esta pestaña.",
   "只检查内置与官方站点。": "Solo comprueba sitios integrados y oficiales.",
   "只检查已添加的第三方站点。": "Solo comprueba los sitios de terceros añadidos.",
-  "检查内置、官方与第三方站点。": "Comprueba sitios integrados, oficiales y de terceros."
+  "检查内置、官方与第三方站点。": "Comprueba sitios integrados, oficiales y de terceros.",
+  "将安装或更新 {value0} 个站点，是否继续？": "Se instalarán o actualizarán {value0} sitios. ¿Continuar?",
+  "以下站点将被安装或更新：": "Se instalarán o actualizarán los siguientes sitios:",
+  "全部信任并安装": "Confiar en todo e instalar",
+  "正在安装站点": "Instalando sitios",
+  "安装完成": "Instalación completada",
+  "成功安装 {value0} 个，失败 {value1} 个": "{value0} instalados, {value1} fallidos",
+  "正在安装 {value0}": "Instalando {value0}"
 }

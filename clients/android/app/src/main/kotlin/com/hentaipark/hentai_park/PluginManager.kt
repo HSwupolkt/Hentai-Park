@@ -113,7 +113,13 @@ internal fun PluginManager(prefs:ReaderPreferences,initial:List<PluginChange>,ch
     var offer by remember {mutableStateOf<PluginOffer?>(null)}
     var address by rememberSaveable {mutableStateOf<String?>(if(addAtStart) "" else null)}
     var repository by remember {mutableStateOf<List<JSONObject>?>(null)}
-    var repositoryProgress by remember {mutableStateOf<String?>(null)}
+    var installingAll by remember {mutableStateOf<List<JSONObject>?>(null)}
+    var installRunning by remember {mutableStateOf(false)}
+    var installFinished by remember {mutableStateOf(false)}
+    var installDone by remember {mutableIntStateOf(0)}
+    var installSuccess by remember {mutableIntStateOf(0)}
+    var installFailures by remember {mutableStateOf(emptyList<String>())}
+    var installCurrent by remember {mutableStateOf("")}
     var selected by rememberSaveable {mutableStateOf<String?>(null)}
     var sorting by rememberSaveable {mutableStateOf(sortingRestore != null)}
     var managing by rememberSaveable {mutableStateOf(false)}
@@ -295,44 +301,16 @@ internal fun PluginManager(prefs:ReaderPreferences,initial:List<PluginChange>,ch
             val current = installed[key]
             current == null || versionGreater(entry.optString("version"), current)
         }
-        AlertDialog(onDismissRequest={if(!busy){repository=null;repositoryProgress=null}},title={Text(prefs.tr("添加站点"))},text={
+        AlertDialog(onDismissRequest={if(!busy && !installRunning){repository=null}},title={Text(prefs.tr("添加站点"))},text={
             LazyColumn{
                 if (pending.isNotEmpty()) item {
                     Button(enabled=!busy,onClick={
-                        work {
-                            var done = 0
-                            var failedCount = 0
-                            repositoryProgress = "$done/${pending.size}"
-                            for (entry in pending) {
-                                try {
-                                    sourceCall(context,prefs.proxy){s,r->
-                                        s.previewRepositoryPlugin(entry.getString("url"),
-                                            if(entry.isNull("sha256")) null else entry.getString("sha256"),
-                                            entry.getString("repositoryUrl"),
-                                            if(entry.isNull("key")) null else entry.getString("key"),version,r)
-                                    }.use { candidate ->
-                                        sourceCall(context,prefs.proxy){s,r->s.confirmPlugin(candidate,AndroidRecoveryBrowser,r)}
-                                    }
-                                } catch (e: CancellationException) { throw e }
-                                catch (_: Exception) { failedCount++ }
-                                done++
-                                repositoryProgress = "$done/${pending.size}"
-                            }
-                            prefs.displayOrder.clear()
-                            revision++
-                            val (found,notice) = checkInstalledPlugins(context,prefs)
-                            changes = found
-                            message = when {
-                                failedCount > 0 -> "部分站点安装失败"
-                                notice != null -> notice
-                                else -> "已全部安装"
-                            }
-                            repository = null
-                            repositoryProgress = null
-                        }
+                        installingAll = pending
+                        installRunning=false; installFinished=false
+                        installDone=0; installSuccess=0; installFailures=emptyList(); installCurrent=""
+                        repository=null
                     }) { Text(prefs.tr("一键全部安装") + " (${pending.size})") }
                 }
-                repositoryProgress?.let { progress -> item { Text(progress) } }
                 if (linked.isNotEmpty()) item {
                     Text(linked.joinToString(" · "))
                     Button(onClick={
@@ -356,6 +334,67 @@ internal fun PluginManager(prefs:ReaderPreferences,initial:List<PluginChange>,ch
                 }}){Text(entry.getString("name"))}
             }}
         },confirmButton={TextButton(onClick={repository=null}){Text(prefs.tr("取消"))}})
+    }
+    installingAll?.let { plan ->
+        InstallAllDialog(
+            prefs = prefs, entries = plan, running = installRunning, finished = installFinished,
+            done = installDone, success = installSuccess, failures = installFailures, current = installCurrent,
+            onStart = {
+                if (!installRunning) {
+                    installRunning = true
+                    installFinished = false
+                    installDone = 0
+                    installSuccess = 0
+                    installFailures = emptyList()
+                    installCurrent = ""
+                    scope.launch {
+                        var done = 0
+                        var ok = 0
+                        val failed = mutableListOf<String>()
+                        try {
+                            for (entry in plan) {
+                                val label = entry.optString("name").ifBlank { entry.optString("key") }
+                                installCurrent = label
+                                try {
+                                    sourceCall(context, prefs.proxy) { s, r ->
+                                        s.previewRepositoryPlugin(entry.optString("url"),
+                                            if (entry.isNull("sha256")) null else entry.optString("sha256"),
+                                            entry.optString("repositoryUrl"),
+                                            if (entry.isNull("key")) null else entry.optString("key"), version, r)
+                                    }.use { candidate ->
+                                        sourceCall(context, prefs.proxy) { s, r -> s.confirmPlugin(candidate, AndroidRecoveryBrowser, r) }
+                                    }
+                                    ok++
+                                } catch (e: CancellationException) { throw e }
+                                catch (_: Exception) { failed += label }
+                                done++
+                                installDone = done
+                                installSuccess = ok
+                                installFailures = failed.toList()
+                            }
+                            prefs.displayOrder.clear()
+                            revision++
+                            val (found, notice) = checkInstalledPlugins(context, prefs)
+                            changes = found
+                            message = when {
+                                failed.isNotEmpty() -> "部分站点安装失败"
+                                notice != null -> notice
+                                else -> "已全部安装"
+                            }
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { message = "部分站点安装失败" }
+                        finally {
+                            installRunning = false
+                            installFinished = true
+                            installCurrent = ""
+                        }
+                    }
+                }
+            },
+            onDismiss = {
+                if (!installRunning) { installingAll = null; installFinished = false }
+            },
+        )
     }
     offer?.let {candidate->
         PluginReview(prefs,candidate,busy,message,{offer=null}) {
@@ -465,4 +504,77 @@ internal fun PluginMaintenance(source:String,prefs:ReaderPreferences,leave:()->U
             }
         }
     }
+}
+
+@Composable
+private fun InstallAllDialog(
+    prefs: ReaderPreferences,
+    entries: List<JSONObject>,
+    running: Boolean,
+    finished: Boolean,
+    done: Int,
+    success: Int,
+    failures: List<String>,
+    current: String,
+    onStart: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val total = entries.size
+    AlertDialog(
+        onDismissRequest = { if (!running) onDismiss() },
+        title = {
+            Text(prefs.tr(when {
+                running -> "正在安装站点"
+                finished -> "安装完成"
+                else -> "一键全部安装"
+            }))
+        },
+        text = {
+            when {
+                running -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LinearProgressIndicator(
+                        progress = { if (total == 0) 0f else done.toFloat() / total },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(prefs.copy.text("正在安装 {value0}", mapOf("value0" to current.ifBlank { "…" })))
+                    Text("$done/$total", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                finished -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(prefs.copy.text("成功安装 {value0} 个，失败 {value1} 个",
+                        mapOf("value0" to success.toString(), "value1" to failures.size.toString())))
+                    if (failures.isNotEmpty()) Text(failures.joinToString("\n"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()))
+                }
+                else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(prefs.copy.text("将安装或更新 {value0} 个站点，是否继续？",
+                        mapOf("value0" to total.toString())))
+                    Text(prefs.tr("以下站点将被安装或更新："), style = MaterialTheme.typography.labelLarge)
+                    Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+                        for (entry in entries) {
+                            val name = entry.optString("name").ifBlank { entry.optString("key") }
+                            val version = entry.optString("version")
+                            Text("• " + name + if (version.isBlank()) "" else " · v$version",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Text(prefs.tr("站点脚本会以你的身份访问上述站点。只安装你信任的来源。"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            when {
+                running -> Unit
+                finished -> TextButton(onClick = onDismiss) { Text(prefs.tr("完成")) }
+                else -> TextButton(onClick = onStart) { Text(prefs.tr("全部信任并安装")) }
+            }
+        },
+        dismissButton = {
+            if (!running && !finished) TextButton(onClick = onDismiss) { Text(prefs.tr("取消")) }
+        },
+    )
 }

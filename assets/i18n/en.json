@@ -1312,7 +1312,7 @@
   "站点数据存储不可用": "Site data storage is unavailable",
   "站点图标": "Site icon",
   "站点管理": "Manage sites",
-  "站点脚本会以你的身份访问上述站点。只安装你信任的来源。": "The site script will access the sites above as you. Only install from sources you trust.",
+  "站点脚本会以你的身份访问上述站点。只安装你信任的来源。": "Site scripts access these sites as you. Only install sources you trust.",
   "站点设置 {value0}": "Site settings {value0}",
   "站点返回了无效结果": "The site returned an invalid result",
   "第三方站点": "Third-party site",
@@ -2213,5 +2213,12 @@
   "拖动调整分类的顺序；只影响当前子菜单的分类栏。": "Drag to reorder categories; only affects the category row of this tab.",
   "只检查内置与官方站点。": "Checks built-in and official sites only.",
   "只检查已添加的第三方站点。": "Checks added third-party sites only.",
-  "检查内置、官方与第三方站点。": "Checks built-in, official and third-party sites."
+  "检查内置、官方与第三方站点。": "Checks built-in, official and third-party sites.",
+  "将安装或更新 {value0} 个站点，是否继续？": "Install or update {value0} sites. Continue?",
+  "以下站点将被安装或更新：": "The following sites will be installed or updated:",
+  "全部信任并安装": "Trust all and install",
+  "正在安装站点": "Installing sites",
+  "安装完成": "Installation complete",
+  "成功安装 {value0} 个，失败 {value1} 个": "Installed {value0}, failed {value1}",
+  "正在安装 {value0}": "Installing {value0}"
 }
