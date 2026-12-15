@@ -9,6 +9,8 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -25,6 +27,25 @@ import org.json.JSONObject
 private const val SCOPE_ALL = 0
 private const val SCOPE_BUILTIN = 1
 private const val SCOPE_THIRD = 2
+
+/** 行内进入站点后用于还原站点列表的位置与筛选条件。 */
+internal data class SiteListRestore(
+    val key: String,
+    val firstIndex: Int,
+    val firstOffset: Int,
+    val scope: Int,
+    val category: String?,
+    val query: String,
+    val fromPlugins: Boolean = false,
+) {
+    companion object {
+        val Saver: Saver<SiteListRestore?, Any> = listSaver(
+            save = { r -> if (r == null) emptyList() else listOf(r.key, r.firstIndex, r.firstOffset, r.scope, r.category, r.query, r.fromPlugins) },
+            restore = { v -> if (v.isEmpty()) null else SiteListRestore(
+                v[0] as String, v[1] as Int, v[2] as Int, v[3] as Int, v[4] as String?, v[5] as String, v[6] as Boolean) },
+        )
+    }
+}
 
 private fun scopeTag(scope: Int) = when (scope) {
     SCOPE_BUILTIN -> "builtin"
@@ -60,8 +81,9 @@ private fun SitePhoneTile(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, enterSite: (String) -> Unit,
-                           review: (List<uniffi.park_ffi.PluginChange>) -> Unit, leave: () -> Unit) {
+internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, enterSite: (String, SiteListRestore?) -> Unit,
+                           review: (List<uniffi.park_ffi.PluginChange>) -> Unit,
+                           restore: SiteListRestore? = null, onRestored: () -> Unit = {}, leave: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
@@ -79,9 +101,9 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, enterSi
     var categories by rememberSaveable { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     var dragged by remember { mutableStateOf<String?>(null) }
-    var category by rememberSaveable { mutableStateOf<String?>(null) }
-    var scopeIndex by rememberSaveable { mutableStateOf(SCOPE_ALL) }
-    var query by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf(restore?.category) }
+    var scopeIndex by rememberSaveable { mutableIntStateOf(restore?.scope ?: SCOPE_ALL) }
+    var query by rememberSaveable { mutableStateOf(restore?.query.orEmpty()) }
     var checking by remember { mutableStateOf(false) }
     var managing by rememberSaveable { mutableStateOf(false) }
     var updateNotice by remember { mutableStateOf<String?>(null) }
@@ -112,6 +134,18 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, enterSi
         val id = site.getString("key")
         val name = info(site)?.optString("name").orEmpty().ifBlank { bundled[id]?.optString("name").orEmpty() }
         id.contains(needle, ignoreCase = true) || name.contains(needle, ignoreCase = true)
+    }
+    LaunchedEffect(restore, loading, visibleSites.size) {
+        val target = restore ?: return@LaunchedEffect
+        if (loading) return@LaunchedEffect
+        val position = visibleSites.indexOfFirst { it.getString("key") == target.key }
+        // 分类或搜索筛选依赖异步读取的站点描述，目标站点出现前继续等待。
+        if (position < 0 && (category != null || needle.isNotEmpty())) return@LaunchedEffect
+        val header = if (visibleSites.size > 1) 1 else 0
+        val total = visibleSites.size + header
+        if (position >= 0 && target.firstIndex in 0 until total) list.scrollToItem(target.firstIndex, target.firstOffset)
+        else if (position >= 0) list.scrollToItem(position + header, 0)
+        onRestored()
     }
     val presentCategories = tabSites.mapNotNull { info(it)?.optString("category")?.takeIf(String::isNotBlank) }.toSet()
     val categoryOrder = prefs.siteCategoryOrder(scopeTag(scopeIndex))
@@ -314,7 +348,10 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, enterSi
                         site.optString("version").takeIf(String::isNotBlank), categoryLabel).joinToString(" · ")
                     val tools:@Composable ()->Unit = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick={ enterSite(id) }, enabled=!saving && probe==null, modifier=Modifier.size(40.dp)) {
+                            IconButton(onClick={
+                                enterSite(id, SiteListRestore(id, list.firstVisibleItemIndex,
+                                    list.firstVisibleItemScrollOffset, scopeIndex, category, query))
+                            }, enabled=!saving && probe==null, modifier=Modifier.size(40.dp)) {
                                 Icon(painterResource(R.drawable.open_external), prefs.tr("进入")+" "+name, Modifier.size(20.dp))
                             }
                             Switch(enabled, onCheckedChange={ value ->

@@ -75,6 +75,9 @@ internal fun BatchSites(prefs: ReaderPreferences, sites: List<JSONObject>, leave
             ParkTool(prefs.tr("停用"), enabled = editable) { applyEdit("disable") }
             ParkTool(prefs.tr("置顶"), enabled = editable) { applyEdit("first") }
             ParkTool(prefs.tr("置底"), enabled = editable) { applyEdit("last") }
+            TextButton(enabled = !saving && personal.isNotEmpty(), onClick = { confirm = true }) {
+                Text(prefs.tr("卸载"), color = if (personal.isEmpty()) LocalContentColor.current else MaterialTheme.colorScheme.error)
+            }
             Box {
                 ParkTool(prefs.tr("选择分类"), R.drawable.category_action, editable) { categories = true }
                 DropdownMenu(expanded = categories, onDismissRequest = { categories = false }) {
@@ -84,9 +87,6 @@ internal fun BatchSites(prefs: ReaderPreferences, sites: List<JSONObject>, leave
                             onClick = { categories = false; applyEdit("category", key) })
                     }
                 }
-            }
-            TextButton(enabled = !saving && personal.isNotEmpty(), onClick = { confirm = true }) {
-                Text(prefs.tr("卸载"), color = if (personal.isEmpty()) LocalContentColor.current else MaterialTheme.colorScheme.error)
             }
         }
         if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())

@@ -99,7 +99,7 @@ internal suspend fun checkScopedPlugins(
 }
 
 @Composable
-internal fun PluginManager(prefs:ReaderPreferences,initial:List<PluginChange>,checkSoftware:()->Unit,addAtStart:Boolean=false,enterSite:(String)->Unit={},leave:()->Unit) {
+internal fun PluginManager(prefs:ReaderPreferences,initial:List<PluginChange>,checkSoftware:()->Unit,addAtStart:Boolean=false,enterSite:(String, SiteListRestore?)->Unit={_,_->},sortingRestore:SiteListRestore?=null,onSortingRestored:()->Unit={},leave:()->Unit) {
     val context=LocalContext.current
     val version=remember { context.packageManager.getPackageInfo(context.packageName,0).versionName.orEmpty() }
     val scope=rememberCoroutineScope()
@@ -115,7 +115,7 @@ internal fun PluginManager(prefs:ReaderPreferences,initial:List<PluginChange>,ch
     var repository by remember {mutableStateOf<List<JSONObject>?>(null)}
     var repositoryProgress by remember {mutableStateOf<String?>(null)}
     var selected by rememberSaveable {mutableStateOf<String?>(null)}
-    var sorting by rememberSaveable {mutableStateOf(false)}
+    var sorting by rememberSaveable {mutableStateOf(sortingRestore != null)}
     var managing by rememberSaveable {mutableStateOf(false)}
     var updating by remember {mutableStateOf(false)}
     DisposableEffect(offer) {val saved=offer;onDispose {saved?.close()}}
@@ -165,7 +165,7 @@ internal fun PluginManager(prefs:ReaderPreferences,initial:List<PluginChange>,ch
         BatchSites(prefs,rows) { managing=false; changes=emptyList(); revision++ }
         return
     }
-    if(sorting) { SiteOrderPage(prefs, { sorting=false; address="" }, enterSite, { found -> changes=found; sorting=false }) { sorting=false; revision++ }; return }
+    if(sorting) { SiteOrderPage(prefs, { sorting=false; address="" }, enterSite, { found -> changes=found; sorting=false }, restore=sortingRestore, onRestored=onSortingRestored) { sorting=false; revision++; onSortingRestored() }; return }
     selected?.let { key ->
         val row = rows.firstOrNull { it.getString("key") == key }
         if (row != null) {

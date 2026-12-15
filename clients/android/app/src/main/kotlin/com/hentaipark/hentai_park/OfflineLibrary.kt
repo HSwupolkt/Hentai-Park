@@ -82,6 +82,7 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
     var settings by rememberSaveable { mutableStateOf<String?>(null) }
     var siteOrder by rememberSaveable { mutableStateOf(false) }
     var plugins by rememberSaveable { mutableStateOf(false) }
+    var siteReturn by rememberSaveable(stateSaver = SiteListRestore.Saver) { mutableStateOf<SiteListRestore?>(null) }
     var shelfUpdates by rememberSaveable { mutableStateOf(false) }
     var authorPlaylists by rememberSaveable { mutableStateOf(false) }
     var libraryUpdates by rememberSaveable { mutableStateOf(false) }
@@ -222,7 +223,8 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
             }
         }
     }
-    fun openSite(key: String) {
+    fun openSite(key: String, restore: SiteListRestore? = null) {
+        siteReturn = restore
         siteOrder = false
         plugins = false
         discover = true
@@ -246,8 +248,8 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
         FavoriteMigration(store,prefs,migration) { migration=emptyList();selectionMode=false;selectedWorks=emptySet();retry++ }
         return
     }
-    if (plugins) { PluginManager(prefs,incomingChanges,{manualUpdate++},addAtStart=siteOrder && incomingChanges.isEmpty(),enterSite={ openSite(it) }) { incomingChanges=emptyList();plugins=false;sourceRevision++ }; return }
-    if (siteOrder) { SiteOrderPage(prefs, { plugins=true }, { openSite(it) }, { found -> incomingChanges=found; plugins=true }) { siteOrder = false; sourceRevision++ }; return }
+    if (plugins) { PluginManager(prefs,incomingChanges,{manualUpdate++},addAtStart=siteOrder && incomingChanges.isEmpty(),enterSite={ key, restore -> openSite(key, restore?.copy(fromPlugins=true)) }, sortingRestore=siteReturn?.takeIf{it.fromPlugins}, onSortingRestored={ siteReturn=null }) { incomingChanges=emptyList();plugins=false;sourceRevision++;siteReturn=null }; return }
+    if (siteOrder) { SiteOrderPage(prefs, { plugins=true }, { key, restore -> openSite(key, restore?.copy(fromPlugins=false)) }, { found -> incomingChanges=found; plugins=true }, restore=siteReturn?.takeIf{!it.fromPlugins}, onRestored={ siteReturn=null }) { siteOrder = false; sourceRevision++; siteReturn=null }; return }
     if (discover) {
         domainStates.SaveableStateProvider("discovery-route") {
         val notificationRead = if (subscriptions) subscriptionEventKey?.let { key ->
@@ -264,6 +266,8 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
         }) {
             domainStates.removeState("discovery-route")
             discover=false;onlineSource=null;onlineId=null;onlineEpisode=null;onlinePreview=null;aggregate=false;specialty="";subscriptionEventKey=null;subscriptionDetail=null;retry++
+            val back = siteReturn
+            if (back != null) { if (back.fromPlugins) plugins=true else siteOrder=true }
         }
         }
         }
