@@ -87,7 +87,9 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, enterSi
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
-    val filters = rememberScrollState()
+    // 子菜单栏与分类栏各用一个滚动状态，共用时会被另一栏的布局范围夹回起点而无法翻页。
+    val scopeFilters = rememberScrollState()
+    val categoryFilters = rememberScrollState()
     var settings by rememberSaveable { mutableStateOf(false) }
     var sites by remember { mutableStateOf(emptyList<JSONObject>()) }
     var loading by remember { mutableStateOf(true) }
@@ -280,20 +282,21 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, manage: () -> Unit, enterSi
             Icon(painterResource(R.drawable.add_action), prefs.tr("添加站点"))
         }
     }) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(filters).padding(horizontal = ParkGap.page),
+        Row(Modifier.fillMaxWidth().horizontalScroll(scopeFilters).padding(horizontal = ParkGap.page),
             horizontalArrangement = Arrangement.spacedBy(ParkGap.s), verticalAlignment = Alignment.CenterVertically) {
             fun tab(next: Int) {
                 if (next != scopeIndex) {
                     scopeIndex = next
                     category = null
                     scope.launch { list.scrollToItem(0) }
+                    scope.launch { categoryFilters.scrollTo(0) }
                 }
             }
             ParkTab(prefs.tr("全部站点"), scopeIndex == SCOPE_ALL) { tab(SCOPE_ALL) }
             ParkTab(prefs.tr("内置站点"), scopeIndex == SCOPE_BUILTIN) { tab(SCOPE_BUILTIN) }
             ParkTab(prefs.tr("第三方站点"), scopeIndex == SCOPE_THIRD) { tab(SCOPE_THIRD) }
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(filters).padding(horizontal = ParkGap.page),
+        Row(Modifier.fillMaxWidth().horizontalScroll(categoryFilters).padding(horizontal = ParkGap.page),
             horizontalArrangement = Arrangement.spacedBy(ParkGap.s), verticalAlignment = Alignment.CenterVertically) {
             fun filter(next: String?) {
                 if (next != category) {
