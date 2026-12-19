@@ -23,7 +23,7 @@ internal fun DetailOverview(item: JSONObject, preview: JSONObject?, site: JSONOb
     val phone = LocalConfiguration.current.smallestScreenWidthDp < 600
     val title=item.optString("title")
     val address=item.optString("cover").ifBlank { preview?.optString("cover").orEmpty() }
-    val kind=site.optString("type")
+    val kind=item.optString("mediaKind").ifBlank { preview?.optString("mediaKind")?.takeIf(String::isNotBlank) ?: site.optString("type") }
     val aspect = item.optDouble("coverAspect", preview?.optDouble("coverAspect") ?: Double.NaN)
         .takeIf { it.isFinite() && it > 0 }?.toFloat() ?: if (kind == "video") 16f / 9f else .7f
     val metadata=buildList {

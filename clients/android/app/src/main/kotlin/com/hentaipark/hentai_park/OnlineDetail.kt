@@ -142,7 +142,7 @@ internal fun OnlineDetail(store:ProgressStore, source:String,id:String,preview:J
     val summary = if (detail == null) null else state.summary
     val coverOrigin = if (!metadata && initialEpisode == null && preview != null &&
         !preview.optBoolean("coverBlurred") && detail?.optBoolean("coverBlurred") != true &&
-        site.optString("type") != "novel") rememberDetailCover(source, id, preview) else null
+        preview.optString("mediaKind").ifBlank { site.optString("type") } != "novel") rememberDetailCover(source, id, preview) else null
     var error by remember {mutableStateOf<String?>(null)}
     var attempt by remember {mutableIntStateOf(0)}
     var selected by rememberSaveable {mutableStateOf<Int?>(null)}
@@ -307,9 +307,13 @@ internal fun OnlineDetail(store:ProgressStore, source:String,id:String,preview:J
         LivePlayer(source,id,title,site,prefs)
         return
     }
-    val isVideo=!live && !metadata && site.optString("type")=="video"
-    val isComic=!metadata && site.optString("type")=="comic" && capabilities?.optBoolean("chapter")==true
-    val isNovel=!metadata && site.optString("type")=="novel" && capabilities?.optBoolean("textChapter")==true
+    // 混合类型站点（如夜社）一个站点里同时有视频、漫画、小说：按作品自己的 mediaKind 判定详情页类型，
+    // 不能只看清单的 site.type，否则所有作品都会被当成同一类型（例如图片作品显示成「立即播放」）。
+    val siteType=site.optString("type")
+    val workKind=item.optString("mediaKind").ifBlank { preview?.optString("mediaKind")?.takeIf(String::isNotBlank) ?: siteType }
+    val isVideo=!live && !metadata && siteType!="voice" && (workKind=="video" || workKind=="voice")
+    val isComic=!metadata && workKind=="comic" && capabilities?.optBoolean("chapter")==true
+    val isNovel=!metadata && workKind=="novel" && capabilities?.optBoolean("textChapter")==true
     val episodes=remember(item,isVideo,isComic,isNovel) {
         val directory=item.optJSONArray("chapters")
         if(!isVideo && !isComic && !isNovel) emptyList()
@@ -318,7 +322,7 @@ internal fun OnlineDetail(store:ProgressStore, source:String,id:String,preview:J
             row.optString("id").takeIf{it.isNotBlank()}?.let{OfflineChapter(it,row.optString("title").ifBlank{title})}
         }
     }
-    val work=remember(item,favorite,episodes){LibraryWork(false,false,null,null,null,site.getString("type"),source,id,title,emptyList(),favorite,null,null,0L,episodes,site.optString("category"),item.optString("mediaKind").ifBlank { null })}
+    val work=remember(item,favorite,episodes,workKind){LibraryWork(false,false,null,null,null,workKind,source,id,title,emptyList(),favorite,null,null,0L,episodes,site.optString("category"),item.optString("mediaKind").ifBlank { null })}
     var migrating by rememberSaveable(source,id) { mutableStateOf(false) }
     if (migrating) {
         FavoriteMigration(store,prefs,listOf(work),onMigrated={attempt++}) { migrating=false }
@@ -340,7 +344,7 @@ internal fun OnlineDetail(store:ProgressStore, source:String,id:String,preview:J
             List(list.length()){i->JSONObject().put("type","image").put("url",list.optJSONObject(i)?.optString("url") ?: list.optString(i)) }
         }.orEmpty() else item.optJSONArray("blocks").objects()
     }
-    val articleTags = remember(item, site) { if (site.optString("type") == "article") articleLinks(item, site) else emptyList() }
+    val articleTags = remember(item, site, workKind) { if (workKind == "article") articleLinks(item, site) else emptyList() }
     val media = remember(blocks) { blocks.filter { it.optString("type") in setOf("image", "video") } }
     val index=selected
     BackHandler(index!=null){selected=null}
@@ -380,7 +384,7 @@ internal fun OnlineDetail(store:ProgressStore, source:String,id:String,preview:J
     if (canReadRelated) LoadRelatedPage(source, id, item, siteReader, prefs, state.related)
 
     val directory = item.optJSONArray("chapters")
-    val book = DownloadBook(source,id,title,site.getString("type"),site.optString("category"),
+    val book = DownloadBook(source,id,title,workKind,site.optString("category"),
         summary?.optString("cover")?.takeIf(String::isNotBlank),episodes.firstOrNull()?.id.takeIf { directory.objects().isEmpty() })
     var reversed by rememberSaveable(source,id) {mutableStateOf(false)}
     var selection by rememberSaveable(source,id) { mutableStateOf(arrayListOf<String>()) }
