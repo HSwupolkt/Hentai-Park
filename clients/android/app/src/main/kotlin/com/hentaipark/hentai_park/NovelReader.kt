@@ -24,6 +24,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.onSizeChanged
@@ -37,6 +38,10 @@ import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -291,42 +296,236 @@ private fun NovelChapter(store: ProgressStore, work: LibraryWork, chapter: Offli
     LaunchedEffect(scrolling,options,showNotes,draft,selectedRange,contents,seekChapter,searchChapter,typography) {
         if (!scrolling || showNotes || draft!=null || selectedRange!=null || contents || seekChapter || searchChapter || typography) autoScroll=false
     }
-    var toolbarHeight by remember { mutableIntStateOf(0) }
     val density=LocalDensity.current
-    Column(Modifier.fillMaxSize().systemBarsPadding()) {
-        if (!controls) Spacer(Modifier.height(with(density) { toolbarHeight.toDp() }))
-        else Row(Modifier.fillMaxWidth().onSizeChanged { toolbarHeight=it.height }.padding(horizontal=16.dp), horizontalArrangement=Arrangement.SpaceBetween) {
-            ParkBackButton(prefs, onClick = back)
-            Spacer(Modifier.weight(1f))
+    // v0.15.6 小说阅读器的配色与前景色：控制层覆盖在正文上，使用正文前景色而不是应用主题色。
+    val palette=when (prefs.novelTheme) {
+        "system" -> MaterialTheme.colorScheme.surface to MaterialTheme.colorScheme.onSurface
+        "dark" -> Color(0xFF191919) to Color(0xFFBCB7AD)
+        "green" -> Color(0xFFCCE2CB) to Color(0xFF243429)
+        "white" -> Color.White to Color(0xFF252525)
+        else -> Color(0xFFF2E8D3) to Color(0xFF3E352B)
+    }
+    val foreground=palette.second
+    val barColor=foreground.copy(alpha=.06f).compositeOver(palette.first)
+    val chapterIndex=remember(work.chapters,chapter.id){ work.chapters.indexOfFirst { it.id==chapter.id } }
+    var statusText by remember { mutableStateOf("") }
+    val progressFraction=body?.let { (position.toFloat()/it.text.length.coerceAtLeast(1)).coerceIn(0f,1f) } ?: 0f
+    // 沉浸阅读：隐藏控制层时同步隐藏系统栏（v0.15.6 _toggleControls → setSystemBarsHidden）。
+    DisposableEffect(activity,controls) {
+        val bars=activity?.window?.let{androidx.core.view.WindowCompat.getInsetsController(it,it.decorView)}
+        val types=androidx.core.view.WindowInsetsCompat.Type.systemBars()
+        val previous=bars?.systemBarsBehavior
+        if(controls) bars?.show(types) else {
+            bars?.systemBarsBehavior=androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars?.hide(types)
+        }
+        onDispose{bars?.show(types); if(previous!=null) bars.systemBarsBehavior=previous}
+    }
+    fun addBookmark() {
+        newNote(requestedCursor,shown.safeOffset(minOf(shown.length,requestedCursor+100)))?.let { writeNote(it,null,false) }
+    }
+    Box(Modifier.fillMaxSize().background(palette.first)) {
+        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+            if (body != null && display != null) {
+                // 正文比屏幕窄时居中且最大 900dp，与 v0.15.6 ConstrainedBox(maxWidth: 900) 一致。
+                Box(Modifier.weight(1f).fillMaxWidth().drawWithContent {
+                    drawContent()
+                    if(prefs.novelDim>0f) drawRect(Color.Black.copy(alpha=prefs.novelDim))
+                },contentAlignment=Alignment.TopCenter) {
+                    BoxWithConstraints(Modifier.widthIn(max=900.dp).fillMaxSize()
+                        .padding(horizontal=prefs.novelMargin.dp,vertical=ParkGap.page)) {
+                        val measurer = rememberTextMeasurer()
+                        val density = LocalDensity.current
+                        val fontResolver = LocalFontFamilyResolver.current
+                        val direction = LocalLayoutDirection.current
+                        val style = TextStyle(color=foreground,fontSize=prefs.fontSize.sp,lineHeight=(prefs.fontSize*prefs.novelLineHeight).sp,
+                            fontFamily=when (prefs.novelFont) {
+                                "monospace" -> FontFamily.Monospace
+                                "system" -> FontFamily.Default
+                                else -> FontFamily.Serif
+                            }, fontWeight=if (prefs.novelBold) FontWeight.Bold else FontWeight.Normal,
+                            letterSpacing=prefs.novelLetterSpacing.sp, textDirection=TextDirection.Content,
+                            textAlign=if (prefs.novelJustify) TextAlign.Justify else TextAlign.Start)
+                        val width = with(density) { maxWidth.roundToPx().coerceAtLeast(1) }
+                        val height = with(density) { maxHeight.roundToPx().coerceAtLeast(1) }
+                        val indent=prefs.novelIndent
+                        val gap=prefs.novelParagraphGap
+                        fun previousStart(at: Int): Int {
+                            val from=shown.safeOffset(maxOf(0,at-16000))
+                            val layout=measurer.measure(novelPage(shown,from,at,indent,gap),style,
+                                constraints=Constraints(maxWidth=width))
+                            val first=layout.getLineForVerticalPosition(maxOf(0,layout.size.height-height).toFloat())
+                            for (line in first until layout.lineCount) {
+                                val start=from+layout.getLineStart(line)
+                                val page=measurer.measure(novelPage(shown,start,at,indent,gap),style,
+                                    constraints=Constraints(maxWidth=width))
+                                if (page.size.height<=height || line==layout.lineCount-1) return start
+                            }
+                            return from
+                        }
+                        fun pageEnd(start: Int, engine: TextMeasurer): Int {
+                            val cap=shown.safeOffset(minOf(shown.length,start+16000))
+                            var until=shown.safeOffset(minOf(cap,start+512))
+                            while (until>start) {
+                                val layout=engine.measure(novelPage(shown,start,until,indent,gap),style,constraints=Constraints(maxWidth=width))
+                                if (layout.size.height>height || until==cap) {
+                                    val line=layout.getLineForVerticalPosition((height-1).toFloat())
+                                    val last=if (line>0 && layout.getLineBottom(line)>height) line-1 else line
+                                    return shown.safeOffset(start+layout.getLineEnd(last))
+                                }
+                                until=shown.safeOffset(minOf(cap,start+2*(until-start)))
+                            }
+                            return start
+                        }
+                        val cursor=remember(requestedCursor,shown,style,width,height,indent,gap,scrolling,measurer) {
+                            if (scrolling) return@remember requestedCursor
+                            if (requestedCursor==shown.length && shown.isNotEmpty()) previousStart(requestedCursor) else requestedCursor
+                        }
+                        val end = remember(shown,cursor,requestedCursor,style,width,height,indent,gap,scrolling,measurer) {
+                            if (scrolling) return@remember cursor
+                            if (requestedCursor==shown.length) return@remember shown.length
+                            pageEnd(cursor,measurer)
+                        }
+                        val pageStarts by produceState<List<Int>>(emptyList(),shown,style,width,height,indent,gap,scrolling,prefs.novelShowStatus,measurer) {
+                            value=emptyList()
+                            if (scrolling || !prefs.novelShowStatus) return@produceState
+                            // 先展示当前页。全章页码在后台单独测量，避免争用当前页的布局缓存。
+                            value=withContext(Dispatchers.Default) {
+                                val engine=TextMeasurer(fontResolver,density,direction,cacheSize=0)
+                                val starts=mutableListOf(0)
+                                var at=0
+                                while (at<shown.length) {
+                                    ensureActive()
+                                    val next=pageEnd(at,engine)
+                                    if (next<=at) break
+                                    at=next
+                                    if (at<shown.length) starts.add(at)
+                                }
+                                starts
+                            }
+                        }
+                        fun volumeTurn(forward: Boolean) {
+                            if (saving) return
+                            if (scrolling && (if (forward) scrollState.canScrollForward else scrollState.canScrollBackward)) {
+                                autoScroll = false
+                                val distance = height * .9f * if (forward) 1 else -1
+                                scope.launch { if (prefs.novelAnimate) scrollState.animateScrollBy(distance, tween(220, easing = ReaderEaseOut)) else scrollState.scrollBy(distance) }
+                                return
+                            }
+                            if (!scrolling && forward && end < shown.length) {
+                                jump(display.source(end),end)
+                            } else if (!scrolling && !forward && cursor > 0) {
+                                val target = previousStart(cursor)
+                                jump(display.source(target),target)
+                            } else {
+                                val adjacent = work.chapters.getOrNull(chapterIndex + if (forward) 1 else -1)
+                                if (forward) jump(body.text.length,shown.length) { adjacent?.let { changeChapter(it.id,0) } }
+                                else adjacent?.let { changeChapter(it.id,Int.MAX_VALUE) }
+                            }
+                        }
+                        val handleKey by rememberUpdatedState<(Int) -> Boolean> { keyCode ->
+                            when (keyCode) {
+                                android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> { volumeTurn(true); true }
+                                android.view.KeyEvent.KEYCODE_VOLUME_UP -> { volumeTurn(false); true }
+                                else -> false
+                            }
+                        }
+                        if (prefs.novelVolumeKeys && !options && !typography && !showNotes && draft == null && deleting == null
+                            && !searchChapter && !seekChapter && !contents && selectedRange == null) {
+                            val host = activity as? MainActivity
+                            DisposableEffect(host) {
+                                val onKey: (Int) -> Boolean = { handleKey(it) }
+                                host?.readerKey = onKey
+                                onDispose { if (host?.readerKey === onKey) host.readerKey = null }
+                            }
+                        }
+                        // 底部状态行：分页模式显示「页/总页 · 百分比」，滚动模式只显示百分比。
+                        val progressPercent=java.text.NumberFormat.getPercentInstance().format(position.toDouble()/body.text.length.coerceAtLeast(1))
+                        val progressText=if(!scrolling && pageStarts.isNotEmpty()) {
+                            val pageIndex=pageStarts.binarySearch(cursor)
+                            val number=if(pageIndex>=0) pageIndex+1 else (-pageIndex-1).coerceIn(1,pageStarts.size)
+                            "$number/${pageStarts.size} · $progressPercent"
+                        } else progressPercent
+                        LaunchedEffect(progressText) { statusText=progressText }
+                        Column(Modifier.fillMaxSize()) {
+                            val onTap by rememberUpdatedState<(Float)->Unit> { fraction ->
+                                when {
+                                    selectedRange != null -> Unit
+                                    prefs.novelTapToPage && fraction < .25f -> volumeTurn(false)
+                                    prefs.novelTapToPage && fraction > .75f -> volumeTurn(true)
+                                    else -> controls = !controls
+                                }
+                            }
+                            val readingArea=Modifier.fillMaxWidth().weight(1f).pointerInput(Unit) {
+                                awaitEachGesture {
+                                    val first=awaitFirstDown(requireUnconsumed=false,pass=PointerEventPass.Initial)
+                                    var moved=false
+                                    do {
+                                        val event=awaitPointerEvent(PointerEventPass.Initial)
+                                        val point=event.changes.firstOrNull { it.id==first.id } ?: break
+                                        if (event.changes.size!=1 || (point.position-first.position).getDistance()>viewConfiguration.touchSlop) moved=true
+                                        if (!point.pressed && !moved && point.uptimeMillis-first.uptimeMillis<viewConfiguration.longPressTimeoutMillis) {
+                                            onTap(point.position.x/size.width.coerceAtLeast(1))
+                                        }
+                                    } while (event.changes.any { it.pressed })
+                                }
+                            }
+                            if (scrolling) NovelScrollContent(shown,requestedCursor,scrollCommand,scrollState,style,width,
+                                indent,gap,autoScroll,prefs.novelAutoScroll,{ autoScroll=false },{ at ->
+                                    jump(display.source(at),at,moveViewport=false)
+                                },{ selection ->
+                                    selectedRange=selection
+                                    if (selection!=null) { controls=true; autoScroll=false }
+                                },readingArea)
+                            else key(shown) { AnimatedContent(targetState=cursor to end,modifier=readingArea,transitionSpec={
+                                if (!prefs.novelAnimate || initialState.first==targetState.first) {
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                } else {
+                                    // v0.15.6 PageView.animateToPage：200ms easeOut。
+                                    val sign=if (targetState.first>initialState.first) 1 else -1
+                                    slideInHorizontally(tween(200,easing=ReaderEaseOut)) { sign*it } togetherWith slideOutHorizontally(tween(200,easing=ReaderEaseOut)) { -sign*it }
+                                }
+                            },label="NovelPage") { (start,finish) ->
+                                val page=remember(shown,start,finish,indent,gap) { novelPage(shown,start,finish,indent,gap) }
+                                var field by remember(page,start) { mutableStateOf(TextFieldValue(page)) }
+                                BasicTextField(value=field,onValueChange={ value ->
+                                    field=value
+                                    val selection=value.selection
+                                    selectedRange=if (selection.collapsed) null else start+selection.min until start+selection.max
+                                    if (selectedRange!=null) controls=true
+                                },readOnly=true,textStyle=style,modifier=Modifier.fillMaxSize())
+                            } }
+                        }
+                    }
+                }
+                if (prefs.novelShowStatus) NovelStatusLine(prefs,foreground,work.downloaded,chapter.title,statusText)
+            } else if (error == null) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
+        }
+        // v0.15.6 ReaderChrome：顶栏从上方滑入，底栏是浮在正文上的圆角面板，二者都不改变正文排版。
+        ReaderTopBar(
+            visible=controls,
+            title=chapter.title,
+            subtitle=listOfNotNull(work.title.takeIf{it.isNotBlank()},prefs.tr("离线阅读").takeIf{work.downloaded}).joinToString(" · "),
+            onBack=back,
+            modifier=Modifier.align(Alignment.TopCenter),
+            foreground=foreground,
+            barColor=barColor,
+        ) {
             if (selectedRange!=null) TextButton(enabled=!writingNote,onClick={
                 selectedRange?.let { range ->
                     originalTime=null
                     draft=newNote(range.first,range.last+1)
                 }
-            }) { Text(prefs.tr("添加标注")) }
-            IconButton(onClick={ showNotes=true },enabled=body!=null) { Icon(painterResource(R.drawable.settings_read),prefs.tr("书签与标注")) }
+            }) { Text(prefs.tr("添加标注"),color=foreground) }
+            IconButton(onClick={ contents=true },enabled=!saving && work.chapters.isNotEmpty()) {
+                Icon(painterResource(R.drawable.list_action),prefs.tr("目录"),tint=foreground)
+            }
+            IconButton(onClick={ addBookmark() },enabled=body!=null && !writingNote) {
+                Icon(painterResource(R.drawable.bookmark_add),prefs.tr("添加书签"),tint=foreground)
+            }
             Box {
-                IconButton(onClick={ options=true }) { Icon(painterResource(R.drawable.tune),prefs.tr("阅读设置")) }
+                IconButton(onClick={ options=true }) { Icon(painterResource(R.drawable.more_action),prefs.tr("更多"),tint=foreground) }
                 DropdownMenu(expanded=options,onDismissRequest={ options=false }) {
-                    DropdownMenuItem(text={ Text(prefs.tr("添加书签")) },enabled=body!=null && !writingNote,onClick={
-                        options=false
-                        newNote(requestedCursor,shown.safeOffset(minOf(shown.length,requestedCursor+100)))?.let { writeNote(it,null,false) }
-                    })
-                    DropdownMenuItem(text={ Text(prefs.tr("目录")) },enabled=!saving && work.chapters.isNotEmpty(),onClick={
-                        options=false
-                        contents=true
-                    })
-                    DropdownMenuItem(text={ Text(prefs.tr("阅读进度")) }, enabled=body!=null, onClick={
-                        options=false
-                        seekChapter=true
-                    })
-                    DropdownMenuItem(text={ Text(prefs.tr("本章搜索")) }, enabled=body!=null, onClick={
-                        options=false
-                        searchChapter=true
-                    })
-                    DropdownMenuItem(text={ Text(prefs.tr("字体")) }, onClick={
-                        options=false; typography=true
-                    })
                     if (body != null) {
                         for (choice in ChapterTranslationMode.entries) DropdownMenuItem(text={Text(prefs.tr(choice.label))},onClick={
                             speech?.cancel();mode=NovelTextMode.TRANSLATED;options=false;setTranslationMode(choice)
@@ -341,12 +540,28 @@ private fun NovelChapter(store: ProgressStore, work: LibraryWork, chapter: Offli
                             if (choice==NovelTextMode.ORIGINAL) setTranslationMode(null)
                         })
                     }
+                    DropdownMenuItem(text={ Text(prefs.tr("书签与标注")) },enabled=body!=null,onClick={
+                        options=false; showNotes=true
+                    })
+                    DropdownMenuItem(text={ Text(prefs.tr("本章搜索")) }, enabled=body!=null, onClick={
+                        options=false; searchChapter=true
+                    })
+                    DropdownMenuItem(text={ Text(prefs.tr("阅读进度")) }, enabled=body!=null, onClick={
+                        options=false; seekChapter=true
+                    })
+                    DropdownMenuItem(text={ Text(prefs.tr("字体")) }, onClick={
+                        options=false; typography=true
+                    })
                     for (delta in listOf(-2f,2f)) {
                         DropdownMenuItem(text={ Text(prefs.tr("字号")+" "+(if(delta>0) "+" else "−")) },onClick={
                             options=false
                             scope.launch { if(runCatching { prefs.resize(prefs.fontSize+delta) }.isFailure) error="保存失败，请重试" }
                         })
                     }
+                    if (body!=null && position<body.text.length) DropdownMenuItem(text={ Text(prefs.tr("标记本章已读")) },enabled=!saving,onClick={
+                        options=false
+                        jump(body.text.length,shown.length)
+                    })
                     if (scrolling && body!=null) DropdownMenuItem(text={
                         Text(prefs.tr(if (autoScroll) "停止自动滚动" else "自动滚动"))
                     },onClick={ options=false; autoScroll=!autoScroll })
@@ -358,209 +573,40 @@ private fun NovelChapter(store: ProgressStore, work: LibraryWork, chapter: Offli
                 }
             }
         }
-        if (body != null && display != null) {
-            if (translationMode != null && (translated.busy || translated.failed)) {
-                Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
-                    val label=if(translated.failed) "翻译或保存失败，已保留原文和已译内容" else if(translationMode==ChapterTranslationMode.FULL)
-                        "正在翻译全文（{done}/{total}）" else "正在翻译阅读位置附近的内容（{done}/{total}）"
-                    Text(prefs.tr(label,mapOf("done" to translated.passages.size.toString(),"total" to translated.total.toString())),Modifier.weight(1f))
-                    if (translated.failed) TextButton(onClick=translated.retry){Text(prefs.tr("重试"))}
-                    TextButton(onClick={mode=NovelTextMode.ORIGINAL;setTranslationMode(null)}) {Text(prefs.tr("显示原文"))}
+        if (body != null && display != null) ReaderBottomPanel(
+            visible=controls,foreground=foreground,barColor=barColor,modifier=Modifier.align(Alignment.BottomCenter),
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                if (translationMode != null && (translated.busy || translated.failed)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal=ParkGap.xs),verticalAlignment=Alignment.CenterVertically) {
+                        val label=if(translated.failed) "翻译或保存失败，已保留原文和已译内容" else if(translationMode==ChapterTranslationMode.FULL)
+                            "正在翻译全文（{done}/{total}）" else "正在翻译阅读位置附近的内容（{done}/{total}）"
+                        Text(prefs.tr(label,mapOf("done" to translated.passages.size.toString(),"total" to translated.total.toString())),
+                            Modifier.weight(1f),color=foreground,style=MaterialTheme.typography.bodySmall)
+                        if (translated.failed) TextButton(onClick=translated.retry){Text(prefs.tr("重试"),color=foreground)}
+                        TextButton(onClick={mode=NovelTextMode.ORIGINAL;setTranslationMode(null)}) {Text(prefs.tr("显示原文"),color=foreground)}
+                    }
+                }
+                // v0.15.6 NovelReaderBottomBar：进度条（上一章 / 百分比 / 拖动 / 下一章）+「目录」「阅读设置」两个描边按钮。
+                ReaderProgress(
+                    value=progressFraction,max=1f,foreground=foreground,
+                    label={ v -> "${(v*100).roundToInt()}%" },
+                    onSeek={ v -> jump((v*body.text.length).roundToInt()) },
+                    onPrevious=if(chapterIndex>0) ({ work.chapters.getOrNull(chapterIndex-1)?.let { changeChapter(it.id,null) } }) else null,
+                    onNext=if(chapterIndex in 0 until work.chapters.lastIndex) ({ work.chapters.getOrNull(chapterIndex+1)?.let { changeChapter(it.id,null) } }) else null,
+                    previousTooltip=prefs.tr("上一章"),nextTooltip=prefs.tr("下一章"),
+                )
+                Row(Modifier.fillMaxWidth().padding(start=ParkGap.page,end=ParkGap.page,top=ParkGap.s,bottom=ParkGap.s).height(IntrinsicSize.Min)) {
+                    val buttonColors=ButtonDefaults.outlinedButtonColors(contentColor=foreground,containerColor=foreground.copy(alpha=.1f))
+                    OutlinedButton(onClick={contents=true},enabled=!saving && work.chapters.isNotEmpty(),
+                        modifier=Modifier.weight(1f).fillMaxHeight(),colors=buttonColors,
+                        contentPadding=PaddingValues(horizontal=ParkGap.s,vertical=ParkGap.s)) { Text(prefs.tr("目录"),textAlign=TextAlign.Center) }
+                    Spacer(Modifier.width(ParkGap.s))
+                    OutlinedButton(onClick={typography=true},modifier=Modifier.weight(1f).fillMaxHeight(),colors=buttonColors,
+                        contentPadding=PaddingValues(horizontal=ParkGap.s,vertical=ParkGap.s)) { Text(prefs.tr("阅读设置"),textAlign=TextAlign.Center) }
                 }
             }
-            Text(body.title.ifBlank { chapter.title },Modifier.padding(horizontal=prefs.novelMargin.dp),style=MaterialTheme.typography.titleMedium)
-            val palette=when (prefs.novelTheme) {
-                "system" -> MaterialTheme.colorScheme.surface to MaterialTheme.colorScheme.onSurface
-                "dark" -> Color(0xFF191919) to Color(0xFFBCB7AD)
-                "green" -> Color(0xFFCCE2CB) to Color(0xFF243429)
-                "white" -> Color.White to Color(0xFF252525)
-                else -> Color(0xFFF2E8D3) to Color(0xFF3E352B)
-            }
-            BoxWithConstraints(Modifier.fillMaxSize().background(palette.first).drawWithContent {
-                drawContent()
-                if(prefs.novelDim>0f) drawRect(Color.Black.copy(alpha=prefs.novelDim))
-            }.padding(top=12.dp)
-                .padding(horizontal=prefs.novelMargin.dp)) {
-                val measurer = rememberTextMeasurer()
-                val density = LocalDensity.current
-                val fontResolver = LocalFontFamilyResolver.current
-                val direction = LocalLayoutDirection.current
-                val style = TextStyle(color=palette.second,fontSize=prefs.fontSize.sp,lineHeight=(prefs.fontSize*prefs.novelLineHeight).sp,
-                    fontFamily=when (prefs.novelFont) {
-                        "monospace" -> FontFamily.Monospace
-                        "system" -> FontFamily.Default
-                        else -> FontFamily.Serif
-                    }, fontWeight=if (prefs.novelBold) FontWeight.Bold else FontWeight.Normal,
-                    letterSpacing=prefs.novelLetterSpacing.sp, textDirection=TextDirection.Content,
-                    textAlign=if (prefs.novelJustify) TextAlign.Justify else TextAlign.Start)
-                val width = with(density) { maxWidth.roundToPx().coerceAtLeast(1) }
-                var footerHeight by remember { mutableIntStateOf(0) }
-                var statusHeight by remember(prefs.novelShowStatus) { mutableIntStateOf(0) }
-                val height = with(density) { (maxHeight.roundToPx()-footerHeight-statusHeight).coerceAtLeast(1) }
-                val indent=prefs.novelIndent
-                val gap=prefs.novelParagraphGap
-                fun previousStart(at: Int): Int {
-                    val from=shown.safeOffset(maxOf(0,at-16000))
-                    val layout=measurer.measure(novelPage(shown,from,at,indent,gap),style,
-                        constraints=Constraints(maxWidth=width))
-                    val first=layout.getLineForVerticalPosition(maxOf(0,layout.size.height-height).toFloat())
-                    for (line in first until layout.lineCount) {
-                        val start=from+layout.getLineStart(line)
-                        val page=measurer.measure(novelPage(shown,start,at,indent,gap),style,
-                            constraints=Constraints(maxWidth=width))
-                        if (page.size.height<=height || line==layout.lineCount-1) return start
-                    }
-                    return from
-                }
-                fun pageEnd(start: Int, engine: TextMeasurer): Int {
-                    val cap=shown.safeOffset(minOf(shown.length,start+16000))
-                    var until=shown.safeOffset(minOf(cap,start+512))
-                    while (until>start) {
-                        val layout=engine.measure(novelPage(shown,start,until,indent,gap),style,constraints=Constraints(maxWidth=width))
-                        if (layout.size.height>height || until==cap) {
-                            val line=layout.getLineForVerticalPosition((height-1).toFloat())
-                            val last=if (line>0 && layout.getLineBottom(line)>height) line-1 else line
-                            return shown.safeOffset(start+layout.getLineEnd(last))
-                        }
-                        until=shown.safeOffset(minOf(cap,start+2*(until-start)))
-                    }
-                    return start
-                }
-                val cursor=remember(requestedCursor,shown,style,width,height,indent,gap,scrolling,measurer) {
-                    if (scrolling) return@remember requestedCursor
-                    if (requestedCursor==shown.length && shown.isNotEmpty()) previousStart(requestedCursor) else requestedCursor
-                }
-                val end = remember(shown,cursor,requestedCursor,style,width,height,indent,gap,scrolling,measurer) {
-                    if (scrolling) return@remember cursor
-                    if (requestedCursor==shown.length) return@remember shown.length
-                    pageEnd(cursor,measurer)
-                }
-                val pageStarts by produceState<List<Int>>(emptyList(),shown,style,width,height,indent,gap,scrolling,prefs.novelShowStatus,measurer) {
-                    value=emptyList()
-                    if (scrolling || !prefs.novelShowStatus) return@produceState
-                    // 先展示当前页。全章页码在后台单独测量，避免争用当前页的布局缓存。
-                    value=withContext(Dispatchers.Default) {
-                        val engine=TextMeasurer(fontResolver,density,direction,cacheSize=0)
-                        val starts=mutableListOf(0)
-                        var at=0
-                        while (at<shown.length) {
-                            ensureActive()
-                            val next=pageEnd(at,engine)
-                            if (next<=at) break
-                            at=next
-                            if (at<shown.length) starts.add(at)
-                        }
-                        starts
-                    }
-                }
-                fun volumeTurn(forward: Boolean) {
-                    if (saving) return
-                    if (scrolling && (if (forward) scrollState.canScrollForward else scrollState.canScrollBackward)) {
-                        autoScroll = false
-                        val distance = height * .9f * if (forward) 1 else -1
-                        scope.launch { if (prefs.novelAnimate) scrollState.animateScrollBy(distance) else scrollState.scrollBy(distance) }
-                        return
-                    }
-                    if (!scrolling && forward && end < shown.length) {
-                        jump(display.source(end),end)
-                    } else if (!scrolling && !forward && cursor > 0) {
-                        val target = previousStart(cursor)
-                        jump(display.source(target),target)
-                    } else {
-                        val index = work.chapters.indexOfFirst { it.id == chapter.id }
-                        val adjacent = work.chapters.getOrNull(index + if (forward) 1 else -1)
-                        if (forward) jump(body.text.length,shown.length) { adjacent?.let { changeChapter(it.id,0) } }
-                        else adjacent?.let { changeChapter(it.id,Int.MAX_VALUE) }
-                    }
-                }
-                val handleKey by rememberUpdatedState<(Int) -> Boolean> { keyCode ->
-                    when (keyCode) {
-                        android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> { volumeTurn(true); true }
-                        android.view.KeyEvent.KEYCODE_VOLUME_UP -> { volumeTurn(false); true }
-                        else -> false
-                    }
-                }
-                if (prefs.novelVolumeKeys && !options && !typography && !showNotes && draft == null && deleting == null
-                    && !searchChapter && !seekChapter && !contents && selectedRange == null) {
-                    val host = activity as? MainActivity
-                    DisposableEffect(host) {
-                        val onKey: (Int) -> Boolean = { handleKey(it) }
-                        host?.readerKey = onKey
-                        onDispose { if (host?.readerKey === onKey) host.readerKey = null }
-                    }
-                }
-                Column(Modifier.fillMaxSize()) {
-                    val onTap by rememberUpdatedState<(Float)->Unit> { fraction ->
-                        when {
-                            selectedRange != null -> Unit
-                            prefs.novelTapToPage && fraction < .25f -> volumeTurn(false)
-                            prefs.novelTapToPage && fraction > .75f -> volumeTurn(true)
-                            else -> controls = !controls
-                        }
-                    }
-                    val readingArea=Modifier.fillMaxWidth().weight(1f).pointerInput(Unit) {
-                        awaitEachGesture {
-                            val first=awaitFirstDown(requireUnconsumed=false,pass=PointerEventPass.Initial)
-                            var moved=false
-                            do {
-                                val event=awaitPointerEvent(PointerEventPass.Initial)
-                                val point=event.changes.firstOrNull { it.id==first.id } ?: break
-                                if (event.changes.size!=1 || (point.position-first.position).getDistance()>viewConfiguration.touchSlop) moved=true
-                                if (!point.pressed && !moved && point.uptimeMillis-first.uptimeMillis<viewConfiguration.longPressTimeoutMillis) {
-                                    onTap(point.position.x/size.width.coerceAtLeast(1))
-                                }
-                            } while (event.changes.any { it.pressed })
-                        }
-                    }
-                    if (scrolling) NovelScrollContent(shown,requestedCursor,scrollCommand,scrollState,style,width,
-                        indent,gap,autoScroll,prefs.novelAutoScroll,{ autoScroll=false },{ at ->
-                            jump(display.source(at),at,moveViewport=false)
-                        },{ selection ->
-                            selectedRange=selection
-                            if (selection!=null) { controls=true; autoScroll=false }
-                        },readingArea)
-                    else key(shown) { AnimatedContent(targetState=cursor to end,modifier=readingArea,transitionSpec={
-                        if (!prefs.novelAnimate || initialState.first==targetState.first) {
-                            EnterTransition.None togetherWith ExitTransition.None
-                        } else {
-                            val sign=if (targetState.first>initialState.first) 1 else -1
-                            slideInHorizontally(tween(220)) { sign*it } togetherWith slideOutHorizontally(tween(220)) { -sign*it }
-                        }
-                    },label="NovelPage") { (start,finish) ->
-                        val page=remember(shown,start,finish,indent,gap) { novelPage(shown,start,finish,indent,gap) }
-                        var field by remember(page,start) { mutableStateOf(TextFieldValue(page)) }
-                        BasicTextField(value=field,onValueChange={ value ->
-                            field=value
-                            val selection=value.selection
-                            selectedRange=if (selection.collapsed) null else start+selection.min until start+selection.max
-                            if (selectedRange!=null) controls=true
-                        },readOnly=true,textStyle=style,modifier=Modifier.fillMaxSize())
-                    } }
-                    if (prefs.novelShowStatus) {
-                        val percent=java.text.NumberFormat.getPercentInstance().format(position.toDouble()/body.text.length.coerceAtLeast(1))
-                        val pageIndex=pageStarts.binarySearch(cursor)
-                        val progress=if (!scrolling && pageStarts.isNotEmpty()) {
-                            val number=if (pageIndex>=0) pageIndex+1 else (-pageIndex-1).coerceIn(1,pageStarts.size)
-                            "$number/${pageStarts.size} · $percent"
-                        } else percent
-                        Text(listOfNotNull(prefs.tr("离线阅读").takeIf { work.downloaded },chapter.title,progress).joinToString(" · "),
-                            Modifier.fillMaxWidth().onSizeChanged { statusHeight=it.height },color=palette.second,style=MaterialTheme.typography.labelSmall,maxLines=1,
-                            overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    }
-                    if (!controls) Spacer(Modifier.height(with(density) { footerHeight.toDp() }))
-                    else Row(Modifier.fillMaxWidth().onSizeChanged { footerHeight=it.height }, horizontalArrangement=Arrangement.SpaceBetween) {
-                        TextButton(enabled=(if (scrolling) scrollState.canScrollBackward else cursor>0) && !saving,onClick={
-                            volumeTurn(false)
-                        }) { Text(prefs.tr("上一页")) }
-                        if ((if (scrolling) !scrollState.canScrollForward else end>=shown.length) && position<body.text.length) {
-                            TextButton(enabled=!saving,onClick={jump(body.text.length,shown.length)}) { Text(prefs.tr("标记本章已读")) }
-                        } else {
-                            TextButton(enabled=(if (scrolling) scrollState.canScrollForward else end<shown.length) && !saving,onClick={volumeTurn(true)}) { Text(prefs.tr("下一页")) }
-                        }
-                    }
-                }
-            }
-        } else if (error == null) CircularProgressIndicator()
+        }
     }
     if (typography) NovelTypography(prefs, { typography=false }, { error="保存失败，请重试" })
     if (contents) NovelContents(work.chapters,chapter.id,prefs,{ contents=false }) { id ->
@@ -698,6 +744,22 @@ private fun ChapterSearch(text: String, prefs: ReaderPreferences, close: () -> U
     },confirmButton={ TextButton(onClick=close) { Text(prefs.tr("返回")) } })
 }
 
+/** v0.15.6 NovelStatusLine：正文下方状态行——离线图标 + 章节标题 + 进度。控制层显隐都不改变它。 */
+@Composable
+private fun NovelStatusLine(prefs: ReaderPreferences, foreground: Color, offline: Boolean, title: String, progress: String) {
+    val muted=foreground.copy(alpha=.7f)
+    Row(Modifier.fillMaxWidth().padding(horizontal=ParkGap.page,vertical=ParkGap.xs),verticalAlignment=Alignment.CenterVertically) {
+        if (offline) {
+            Icon(painterResource(R.drawable.offline_done),prefs.tr("离线阅读"),Modifier.size(14.dp),tint=muted)
+            Spacer(Modifier.width(ParkGap.s))
+        }
+        Text(title,Modifier.weight(1f),color=muted,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+        Text(progress,color=muted,style=MaterialTheme.typography.labelSmall)
+    }
+}
+
+/** v0.15.6 NovelSettingsSheet：底部弹层（约 78% 屏高），项顺序与原版一致：模式/主题/字体 → 滑块 → 开关 → 方向。 */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NovelTypography(prefs: ReaderPreferences, close: () -> Unit, failed: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -712,50 +774,59 @@ private fun NovelTypography(prefs: ReaderPreferences, close: () -> Unit, failed:
             finally { saving=false }
         }
     }
-    AlertDialog(onDismissRequest={ if (!saving) close() }, title={ Text(prefs.tr("阅读设置")) },
-        text={ Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            SettingChoice(prefs.tr("字体"),prefs.novelFont,mapOf("system" to prefs.tr("系统字体"),
-                "serif" to prefs.tr("衬线字体"),"monospace" to prefs.tr("等宽字体")),!saving) {
-                change { prefs.setNovelFamily(it) }
+    @Composable fun choices(label: String, value: String, options: List<Pair<String,String>>, update: (String) -> Unit) {
+        Text(prefs.tr(label), style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(ParkGap.s), verticalArrangement = Arrangement.spacedBy(ParkGap.xs)) {
+            for ((key, text) in options) ParkFilterChip(selected = value == key, enabled = !saving, onClick = { update(key) }, label = { Text(prefs.tr(text)) })
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+    @Composable fun slider(label: String, value: Float, min: Float, max: Float, steps: Int, update: (Float) -> Unit) {
+        var draft by remember(value) { mutableFloatStateOf(value) }
+        Text(prefs.tr(label) + " · " + java.lang.String.format(java.util.Locale.US, "%.1f", draft), style = MaterialTheme.typography.bodyMedium)
+        Slider(value = draft, onValueChange = { draft = it }, onValueChangeFinished = { update(draft) },
+            valueRange = min..max, steps = steps, enabled = !saving, modifier = Modifier.semantics { contentDescription = prefs.tr(label) })
+    }
+    @Composable fun toggle(label: String, checked: Boolean, update: (Boolean) -> Unit) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, enabled = !saving, role = Role.Switch, onValueChange = update),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(prefs.tr(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Switch(checked = checked, onCheckedChange = null, enabled = !saving)
+        }
+    }
+    ModalBottomSheet(onDismissRequest={ if (!saving) close() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+        Column(Modifier.fillMaxWidth().height(screenHeight * .78f)) {
+            Row(Modifier.fillMaxWidth().padding(start = ParkGap.page, end = ParkGap.xs), verticalAlignment = Alignment.CenterVertically) {
+                Text(prefs.tr("阅读设置"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                IconButton(onClick = { if (!saving) close() }) { Icon(painterResource(R.drawable.close_action), prefs.tr("关闭")) }
             }
-            TypographySlider(prefs.tr("字号"),prefs.fontSize,12f..42f,29,!saving) { change { prefs.resize(it) } }
-            TypographySlider(prefs.tr("行距"),prefs.novelLineHeight,1.2f..2.8f,0,!saving) { change { prefs.setNovelLineHeight(it) } }
-            TypographySlider(prefs.tr("字距"),prefs.novelLetterSpacing,0f..4f,0,!saving) { change { prefs.setNovelLetterSpacing(it) } }
-            TypographySlider(prefs.tr("页边距"),prefs.novelMargin,8f..48f,39,!saving) { change { prefs.setNovelMargin(it) } }
-            PrivacyChoice(prefs.tr("粗体"),"",prefs.novelBold,!saving) { change { prefs.setNovelWeight(it) } }
-            PrivacyChoice(prefs.tr("两端对齐"),"",prefs.novelJustify,!saving) { change { prefs.setNovelAlignment(it) } }
-            TypographySlider(prefs.tr("段间距"),prefs.novelParagraphGap,0f..36f,35,!saving) { change { prefs.changeNovelGap(it) } }
-            PrivacyChoice(prefs.tr("首行缩进"),"",prefs.novelIndent,!saving) { change { prefs.changeNovelIndent(it) } }
-            SettingChoice(prefs.tr("阅读主题"),prefs.novelTheme,mapOf("paper" to prefs.tr("纸张"),"white" to prefs.tr("白色"),
-                "green" to prefs.tr("护眼绿"),"dark" to prefs.tr("夜间"),"system" to prefs.tr("跟随系统")),!saving) {
-                change { prefs.changeNovelTheme(it) }
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = ParkGap.page)) {
+                choices(prefs.tr("阅读模式"), prefs.novelMode, listOf("scroll" to "上下滚动", "paged" to "左右翻页")) { change { prefs.changeNovelMode(it) } }
+                choices(prefs.tr("阅读主题"), prefs.novelTheme, listOf("paper" to "纸张", "white" to "白色", "green" to "护眼绿", "dark" to "夜间", "system" to "跟随系统")) { change { prefs.changeNovelTheme(it) } }
+                choices(prefs.tr("字体"), prefs.novelFont, listOf("system" to "系统字体", "serif" to "衬线字体", "monospace" to "等宽字体")) { change { prefs.setNovelFamily(it) } }
+                slider(prefs.tr("字号"), prefs.fontSize, 12f, 42f, 29) { change { prefs.resize(it) } }
+                slider(prefs.tr("行距"), prefs.novelLineHeight, 1.2f, 2.8f, 0) { change { prefs.setNovelLineHeight(it) } }
+                slider(prefs.tr("字距"), prefs.novelLetterSpacing, 0f, 4f, 0) { change { prefs.setNovelLetterSpacing(it) } }
+                slider(prefs.tr("页边距"), prefs.novelMargin, 8f, 48f, 39) { change { prefs.setNovelMargin(it) } }
+                slider(prefs.tr("段间距"), prefs.novelParagraphGap, 0f, 36f, 35) { change { prefs.changeNovelGap(it) } }
+                slider(prefs.tr("亮度遮罩"), prefs.novelDim, 0f, .7f, 0) { change { prefs.changeNovelDim(it) } }
+                toggle(prefs.tr("亮度跟随系统"), prefs.novelBrightness < 0f) { change { prefs.changeNovelBrightness(if (it) -1f else .5f) } }
+                if (prefs.novelBrightness >= 0f) slider(prefs.tr("亮度"), prefs.novelBrightness, 0f, 1f, 0) { change { prefs.changeNovelBrightness(it) } }
+                slider(prefs.tr("自动滚动速度"), prefs.novelAutoScroll, 10f, 100f, 89) { change { prefs.changeNovelAutoScroll(it) } }
+                slider(prefs.tr("朗读速度"), prefs.novelSpeechRate, .2f, .8f, 0) { change { prefs.changeNovelSpeechRate(it) } }
+                toggle(prefs.tr("粗体"), prefs.novelBold) { change { prefs.setNovelWeight(it) } }
+                toggle(prefs.tr("两端对齐"), prefs.novelJustify) { change { prefs.setNovelAlignment(it) } }
+                toggle(prefs.tr("首行缩进"), prefs.novelIndent) { change { prefs.changeNovelIndent(it) } }
+                toggle(prefs.tr("显示阅读状态"), prefs.novelShowStatus) { change { prefs.changeNovelShowStatus(it) } }
+                toggle(prefs.tr("保持屏幕常亮"), prefs.novelKeepScreenOn) { change { prefs.changeNovelKeepScreenOn(it) } }
+                toggle(prefs.tr("音量键翻页"), prefs.novelVolumeKeys) { change { prefs.changeNovelVolumeKeys(it) } }
+                toggle(prefs.tr("点击翻页"), prefs.novelTapToPage) { change { prefs.changeNovelTapToPage(it) } }
+                toggle(prefs.tr("翻页动画"), prefs.novelAnimate) { change { prefs.changeNovelAnimate(it) } }
+                choices(prefs.tr("屏幕方向"), prefs.novelOrientation, listOf("auto" to "自动", "portrait" to "竖屏", "landscape" to "横屏")) { change { prefs.changeNovelOrientation(it) } }
+                Spacer(Modifier.height(16.dp))
             }
-            TypographySlider(prefs.tr("亮度遮罩"),prefs.novelDim,0f..0.7f,0,!saving) { change { prefs.changeNovelDim(it) } }
-            PrivacyChoice(prefs.tr("亮度跟随系统"),"",prefs.novelBrightness < 0f,!saving) {
-                change { prefs.changeNovelBrightness(if (it) -1f else .5f) }
-            }
-            if (prefs.novelBrightness >= 0f) {
-                TypographySlider(prefs.tr("亮度"),prefs.novelBrightness,0f..1f,0,!saving) { change { prefs.changeNovelBrightness(it) } }
-            }
-            SettingChoice(prefs.tr("阅读模式"),prefs.novelMode,mapOf("scroll" to prefs.tr("上下滚动"),
-                "paged" to prefs.tr("左右翻页")),!saving) { change { prefs.changeNovelMode(it) } }
-            TypographySlider(prefs.tr("自动滚动速度"),prefs.novelAutoScroll,10f..100f,89,!saving) { change { prefs.changeNovelAutoScroll(it) } }
-            TypographySlider(prefs.tr("朗读速度"),prefs.novelSpeechRate,.2f.. .8f,0,!saving) { change { prefs.changeNovelSpeechRate(it) } }
-            PrivacyChoice(prefs.tr("显示阅读状态"),"",prefs.novelShowStatus,!saving) { change { prefs.changeNovelShowStatus(it) } }
-            PrivacyChoice(prefs.tr("点击翻页"),"",prefs.novelTapToPage,!saving) { change { prefs.changeNovelTapToPage(it) } }
-            PrivacyChoice(prefs.tr("翻页动画"),"",prefs.novelAnimate,!saving) { change { prefs.changeNovelAnimate(it) } }
-            PrivacyChoice(prefs.tr("音量键翻页"),"",prefs.novelVolumeKeys,!saving) { change { prefs.changeNovelVolumeKeys(it) } }
-            PrivacyChoice(prefs.tr("保持屏幕常亮"),"",prefs.novelKeepScreenOn,!saving) { change { prefs.changeNovelKeepScreenOn(it) } }
-            SettingChoice(prefs.tr("屏幕方向"),prefs.novelOrientation,mapOf("auto" to prefs.tr("自动"),
-                "portrait" to prefs.tr("竖屏"),"landscape" to prefs.tr("横屏")),!saving) { change { prefs.changeNovelOrientation(it) } }
-        } }, confirmButton={ TextButton(enabled=!saving,onClick=close) { Text(prefs.tr("完成")) } })
-}
-
-@Composable
-private fun TypographySlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>,
-                             steps: Int, enabled: Boolean, change: (Float) -> Unit) {
-    var draft by remember(value) { mutableFloatStateOf(value) }
-    Text(label + " · " + java.text.DecimalFormat("0.##").format(draft))
-    Slider(value=draft, onValueChange={ draft=it }, onValueChangeFinished={ change(draft) },
-        valueRange=range, steps=steps, enabled=enabled, modifier=Modifier.semantics { contentDescription=label })
+        }
+    }
 }

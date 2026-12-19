@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -101,8 +102,9 @@ internal data class ComicFrame(val screen:Int,val spread:ComicSpread,val page:In
 internal fun ComicPagedImage(frame:ComicFrame,filter:ColorFilter?,animate:Boolean) {
     AnimatedContent(frame,modifier=Modifier.fillMaxSize(),contentKey={it.screen},transitionSpec={
         if(animate && initialState.screen!=targetState.screen){
+            // 与 v0.15.6 PageView.animateToPage 一致：200ms easeOut。
             val sign=if ((targetState.screen>initialState.screen) != targetState.rtl) 1 else -1
-            slideInHorizontally(tween(220)){sign*it} togetherWith slideOutHorizontally(tween(220)){-sign*it}
+            slideInHorizontally(tween(200, easing = ReaderEaseOut)){sign*it} togetherWith slideOutHorizontally(tween(200, easing = ReaderEaseOut)){-sign*it}
         }else EnterTransition.None togetherWith ExitTransition.None
     },label="Comic page") { f ->
         val spread=f.spread
@@ -131,38 +133,27 @@ internal fun ComicPagedImage(frame:ComicFrame,filter:ColorFilter?,animate:Boolea
     }
 }
 
+/** v0.15.6 ReaderChapterEnd：28dp 图标 + titleLarge + FilledButton.icon / OutlinedButton，居中最小高 240。 */
 @Composable
 internal fun ComicChapterEnd(prefs:ReaderPreferences,hasNext:Boolean,next:()->Unit,back:()->Unit){
-    val foreground=if(prefs.comicOptions.choice("readerBackground")=="white")androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White
-    Column(Modifier.fillMaxWidth().heightIn(min=240.dp).padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-        Text(prefs.tr(if(hasNext)"本章完" else "全部读完啦"),color=foreground,style=MaterialTheme.typography.titleLarge)
-        Spacer(Modifier.height(16.dp))
-        Button(onClick=if(hasNext)next else back){Text(prefs.tr(if(hasNext)"下一章" else "返回详情"))}
-    }
-}
-
-@Composable
-internal fun ComicProgressBar(page:Int,count:Int,ready:Boolean,prefs:ReaderPreferences,chapter:Int,chapterCount:Int,
-    changeChapter:(Int)->Unit,seek:(Int)->Unit) {
-    var dragging by remember { mutableStateOf<Float?>(null) }
-    val value=dragging ?: page.toFloat()
-    BoxWithConstraints(Modifier.navigationBarsPadding().fillMaxWidth().padding(horizontal=12.dp)) {
-        val compact=maxWidth.value/androidx.compose.ui.platform.LocalDensity.current.fontScale < 360f
-        Column {
-            if(compact)Text("${Math.round(value)+1} / $count",Modifier.align(Alignment.CenterHorizontally))
-            Row(verticalAlignment=Alignment.CenterVertically){
-                IconButton(onClick={changeChapter(-1)},enabled=chapter>0){
-                    Icon(androidx.compose.ui.res.painterResource(R.drawable.previous_chapter),prefs.tr("上一章"))
-                }
-                if(!compact)Text((Math.round(value)+1).toString())
-                Slider(value=value,onValueChange={dragging=it},modifier=Modifier.weight(1f),
-                    valueRange=0f..(count-1).coerceAtLeast(1).toFloat(),enabled=count>1 && ready,
-                    onValueChangeFinished={val at=Math.round(dragging ?: page.toFloat());dragging=null;seek(at)})
-                if(!compact)Text(count.toString())
-                IconButton(onClick={changeChapter(1)},enabled=chapter in 0 until chapterCount-1){
-                    Icon(androidx.compose.ui.res.painterResource(R.drawable.next_chapter),prefs.tr("下一章"))
-                }
+    // 阅读内容主题随背景明暗切换：白色背景用浅色 onSurface，其余用深色 onSurface（ParkTheme token）。
+    val foreground=if(prefs.comicOptions.choice("readerBackground")=="white") androidx.compose.ui.graphics.Color(0xFF1F1E1C) else androidx.compose.ui.graphics.Color(0xFFECE9E3)
+    Box(Modifier.fillMaxWidth().heightIn(min=240.dp).padding(ParkGap.page),contentAlignment=Alignment.Center){
+        Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+            Icon(painterResource(if(hasNext)R.drawable.settings_read else R.drawable.offline_done),null,Modifier.size(28.dp),tint=foreground.copy(alpha=.6f))
+            Spacer(Modifier.height(ParkGap.s))
+            Text(prefs.tr(if(hasNext)"本章完" else "全部读完啦"),color=foreground,style=MaterialTheme.typography.titleLarge,
+                textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(ParkGap.l))
+            if(hasNext) Button(onClick=next){
+                Icon(painterResource(R.drawable.next_chapter),null,Modifier.size(18.dp))
+                Spacer(Modifier.width(ParkGap.s))
+                Text(prefs.tr("下一章"))
+            } else OutlinedButton(onClick=back,colors=ButtonDefaults.outlinedButtonColors(contentColor=foreground,containerColor=foreground.copy(alpha=.1f))){
+                Text(prefs.tr("返回详情"))
             }
         }
     }
 }
+
+// 进度条与顶/底控制层已统一为 v0.15.6 样式，见 ReaderChrome.kt 的 ReaderProgress / ReaderBottomPanel。

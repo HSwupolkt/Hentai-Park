@@ -4,8 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -28,6 +30,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.res.painterResource
@@ -299,7 +302,7 @@ private fun ComicChapterContent(store: ProgressStore, work: LibraryWork, chapter
             val scroll=strip ?: return
             if(delta>0 && !scroll.canScrollForward) changeChapter(1)
             else scope.launch { val step=delta*(scroll.layoutInfo.viewportEndOffset-scroll.layoutInfo.viewportStartOffset)*.85f
-                if(settings.flag("readerAnimate")) scroll.animateScrollBy(step) else scroll.scrollBy(step) }
+                if(settings.flag("readerAnimate")) scroll.animateScrollBy(step,tween(220,easing=ReaderEaseOut)) else scroll.scrollBy(step) }
         } else if(delta>0 && screen==spreads.lastIndex) changeChapter(1) else turn(screen+delta)
     }
     val handleKey by rememberUpdatedState<(Int)->Boolean> handler@{ code ->
@@ -392,17 +395,38 @@ private fun ComicChapterContent(store: ProgressStore, work: LibraryWork, chapter
     var zoom by zoomState
     val zoomed by remember(zoomState) { derivedStateOf { zoomState.floatValue > 1f } }
     var offset by remember(mode,if(mode==0) 0 else screen) { mutableStateOf(Offset.Zero) }
+    var zoomJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val zoomProgress = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(mode, screen) { zoomJob?.cancel() }
     fun transform(target:Float,center:Offset,pan:Offset) {
         val scale=target.coerceIn(1f,4f)
         val delta=(offset-center)*(scale/zoom)+center+pan
         offset=Offset(delta.x.coerceIn(viewport.width*(1f-scale),0f),delta.y.coerceIn(viewport.height*(1f-scale),0f))
         zoom=scale
     }
+    // 双击缩放采用 v0.15.6 ZoomablePage 的 200ms easeOut 动画：以落点为中心放大到 2.5 倍，再次双击回到整页。
+    fun animateTransform(target:Float,center:Offset,reset:Boolean) {
+        val fromZoom=zoom
+        val fromOffset=offset
+        val scale=target.coerceIn(1f,4f)
+        val raw=if(reset) Offset.Zero else (offset-center)*(scale/zoom)+center
+        val end=Offset(raw.x.coerceIn(viewport.width*(1f-scale),0f),raw.y.coerceIn(viewport.height*(1f-scale),0f))
+        zoomJob?.cancel()
+        zoomJob=scope.launch {
+            zoomProgress.snapTo(0f)
+            zoomProgress.animateTo(1f,tween(200,easing=ReaderEaseOut)) {
+                val t=zoomProgress.value
+                zoom=fromZoom+(scale-fromZoom)*t
+                offset=Offset(fromOffset.x+(end.x-fromOffset.x)*t,fromOffset.y+(end.y-fromOffset.y)*t)
+            }
+        }
+    }
     val gesture=rememberTransformableState { scale,pan,_ ->
+        zoomJob?.cancel()
         transform(zoom*scale,Offset(viewport.width*.5f,viewport.height*.5f),pan)
     }
     val held by rememberUpdatedState<(Offset)->Unit> { position ->
-        if(bitmap!=null && !overlay && folder == null) {
+        if(bitmap!=null && folder == null) {
             val local=(position-offset)/zoom
             selectedPage=if(mode==0) strip?.layoutInfo?.visibleItemsInfo?.firstOrNull {
                 local.y>=it.offset && local.y<it.offset+it.size && it.index<count
@@ -411,7 +435,11 @@ private fun ComicChapterContent(store: ProgressStore, work: LibraryWork, chapter
             else spread?.last ?: page
         }
     }
-    val doubleTap by rememberUpdatedState<(Offset)->Unit> { at -> if(!overlay)transform(if(zoom>1.01f)1f else 2.5f,at,Offset.Zero) }
+    val doubleTap by rememberUpdatedState<(Offset)->Unit> { at ->
+        if(!overlay) {
+            if(zoom>1.01f) animateTransform(1f,at,true) else animateTransform(2.5f,at,false)
+        }
+    }
     fun export(index:Int,share:Boolean) {
         val images=pages?.native ?: return
         scope.launch {
@@ -437,9 +465,9 @@ private fun ComicChapterContent(store: ProgressStore, work: LibraryWork, chapter
     Box(Modifier.fillMaxSize().background(background).onSizeChanged{viewport=it}.clipToBounds()) {
         bitmap?.let {
             val label = if(mode!=0 && spread!=null && spread.first!=spread.last) "${spread.first+1}-${spread.last+1} / $count" else "${page+1} / $count"
-            Box(Modifier.fillMaxSize().pointerInput(Unit) {
+            Box(Modifier.fillMaxSize().pointerInput(mode != 0) {
                 detectTapGestures(onTap={tap(it.x/size.width.coerceAtLeast(1),it.y/size.height.coerceAtLeast(1))},
-                    onDoubleTap={doubleTap(it)},onLongPress={held(it)})
+                    onDoubleTap=if(mode!=0) ({ at: Offset -> doubleTap(at) }) else null,onLongPress={held(it)})
             }.transformable(gesture,canPan={zoom>1f}).graphicsLayer{
                 transformOrigin=TransformOrigin(0f,0f);scaleX=zoom;scaleY=zoom;translationX=offset.x;translationY=offset.y
             }) {
@@ -478,50 +506,67 @@ private fun ComicChapterContent(store: ProgressStore, work: LibraryWork, chapter
             }
             if(settings.amount("readerDim")>0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=settings.amount("readerDim"))))
             if(settings.amount("readerWarm")>0f) Box(Modifier.fillMaxSize().background(Color(0xffff9800).copy(alpha=settings.amount("readerWarm"))))
-            if(!overlay && settings.flag("readerShowPageNumber")) Surface(Modifier.align(Alignment.BottomEnd).padding(12.dp), color = Color.Black.copy(alpha = .7f),
-                shape = MaterialTheme.shapes.small) {
-                Text(label, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = Color.White,
-                    style = LocalTextStyle.current.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
+            // v0.15.6 ReaderBadge：胶囊页码，距右 10dp、距底 8dp + 系统导航栏高度。
+            if(!overlay && settings.flag("readerShowPageNumber") && count>0) Box(Modifier.align(Alignment.BottomEnd).padding(end=10.dp).navigationBarsPadding().padding(bottom=ParkGap.s)) {
+                ReaderBadge(label)
             }
         }
-        if(overlay) {
-            Surface(Modifier.align(Alignment.TopCenter).fillMaxWidth(),color=Color.Black.copy(alpha=.8f),contentColor=Color.White) {
-                Row(Modifier.statusBarsPadding(),verticalAlignment=Alignment.CenterVertically) {
-                    IconButton(onClick=back){Icon(painterResource(R.drawable.back_action),prefs.tr("返回"))}
-                    Column(Modifier.weight(1f)){Text(work.title,maxLines=1);Text(listOfNotNull(chapter.title,prefs.tr("离线阅读").takeIf { fromDownload }).joinToString(" · "),maxLines=1,style=MaterialTheme.typography.labelMedium)}
-                    Box {
-                        IconButton(onClick={choosingMode=true}){Icon(painterResource(R.drawable.list_action),prefs.tr("阅读模式（仅本作）"))}
-                        DropdownMenu(choosingMode,onDismissRequest={choosingMode=false}){
-                            comicModes.forEachIndexed { value,label -> DropdownMenuItem(text={Text(prefs.tr(label))},onClick={
-                                choosingMode=false;scope.launch {try{selectMode(value)}catch(e:CancellationException){throw e}catch(_:Exception){error="保存失败，请重试"}}
-                            }) }
-                        }
+        ReaderTopBar(
+            visible=overlay,
+            title=work.title,
+            subtitle=listOfNotNull(chapter.title,prefs.tr("离线阅读").takeIf { fromDownload }).joinToString(" · "),
+            onBack=back,
+            modifier=Modifier.align(Alignment.TopCenter),
+        ) {
+            Box {
+                IconButton(onClick={choosingMode=true}){Icon(painterResource(R.drawable.list_action),prefs.tr("阅读模式（仅本作）"),tint=Color.White)}
+                DropdownMenu(choosingMode,onDismissRequest={choosingMode=false}){
+                    comicModes.forEachIndexed { value,label ->
+                        DropdownMenuItem(
+                            text={Text(prefs.tr(label))},
+                            leadingIcon={ Icon(painterResource(if(value==0) R.drawable.reader_vertical else R.drawable.back_action),null,
+                                Modifier.size(20.dp).rotate(if(value==1) 180f else 0f)) },
+                            trailingIcon=if(value==mode) ({ Icon(painterResource(R.drawable.check_action),null,Modifier.size(18.dp)) }) else null,
+                            onClick={
+                                choosingMode=false
+                                scope.launch {try{selectMode(value)}catch(e:CancellationException){throw e}catch(_:Exception){error="保存失败，请重试"}}
+                            })
                     }
-                    IconButton(onClick={options=true}){Icon(painterResource(R.drawable.tune),prefs.tr("阅读设置"))}
                 }
             }
-            if(count>0) Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth(),color=Color.Black.copy(alpha=.8f),contentColor=Color.White){
-                ComicProgressBar(page,count,!loading,prefs,chapterIndex,work.chapters.size,::changeChapter) { at ->
-                    if(mode==0)scope.launch {strip?.scrollToItem(at)} else {
+            IconButton(onClick={options=true}){Icon(painterResource(R.drawable.tune),prefs.tr("阅读设置"),tint=Color.White)}
+        }
+        if(count>0) ReaderBottomPanel(visible=overlay,foreground=Color.White,modifier=Modifier.align(Alignment.BottomCenter)) {
+            ReaderProgress(
+                value=page.toFloat(),max=(count-1).coerceAtLeast(0).toFloat(),foreground=Color.White,enabled=!loading,
+                label={ at -> "${Math.round(at)+1}" },trailingLabel=count.toString(),
+                onSeek={ at ->
+                    val target=Math.round(at)
+                    if(mode==0)scope.launch {strip?.scrollToItem(target)} else {
                         endPanel=false
-                        turn(spreads.indexOfFirst {at in it.first..it.last})
+                        turn(spreads.indexOfFirst {target in it.first..it.last})
                     }
-                }
-            }
+                },
+                onPrevious=if(chapterIndex>0) ({ changeChapter(-1) }) else null,
+                onNext=if(chapterIndex in 0 until work.chapters.size-1) ({ changeChapter(1) }) else null,
+                previousTooltip=prefs.tr("上一章"),nextTooltip=prefs.tr("下一章"),
+            )
         }
         if(options) ComicSettings(prefs, mode, overridden, ::selectMode) { options=false }
         selectedPage?.let { index ->
             @OptIn(ExperimentalMaterial3Api::class)
             ModalBottomSheet(onDismissRequest={selectedPage=null}) {
                 Text(prefs.tr("第 {value0} 页",mapOf("value0" to (index+1).toString())),Modifier.padding(16.dp),style=MaterialTheme.typography.titleMedium)
-                TextButton(onClick={selectedPage=null;export(index,true)},modifier=Modifier.fillMaxWidth()){Text(prefs.tr("分享图片"))}
-                TextButton(onClick={
-                    selectedPage=null
-                    val write=android.Manifest.permission.WRITE_EXTERNAL_STORAGE
-                    if(android.os.Build.VERSION.SDK_INT<29 && androidx.core.content.ContextCompat.checkSelfPermission(context,write)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
-                        permissionPage=index;permission.launch(write)
-                    } else export(index,false)
-                },modifier=Modifier.fillMaxWidth()){Text(prefs.tr("保存到相册"))}
+                ListItem(headlineContent={Text(prefs.tr("分享图片"))},leadingContent={Icon(painterResource(R.drawable.share_page),null)},
+                    modifier=Modifier.clickable{selectedPage=null;export(index,true)})
+                ListItem(headlineContent={Text(prefs.tr("保存到相册"))},leadingContent={Icon(painterResource(R.drawable.save_page),null)},
+                    modifier=Modifier.clickable{
+                        selectedPage=null
+                        val write=android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+                        if(android.os.Build.VERSION.SDK_INT<29 && androidx.core.content.ContextCompat.checkSelfPermission(context,write)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+                            permissionPage=index;permission.launch(write)
+                        } else export(index,false)
+                    })
             }
         }
         if (loading && bitmap == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
