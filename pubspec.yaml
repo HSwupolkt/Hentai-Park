@@ -1,8 +1,8 @@
 name: hentai_park
-description: "HentaiPark - pluggable multi-source comic, video, novel & game client"
+description: "HentaiPark·D - 基于 Hentai-Park 的第三方增强客户端"
 publish_to: 'none'
 
-version: 0.17.0+100
+version: 0.17.0+101
 
 environment:
   sdk: ^3.13.5

@@ -254,9 +254,9 @@ internal fun SettingsPage(prefs: ReaderPreferences, section: String, appUpdateCh
                     SettingAction(prefs.tr("订阅与通知设置"), open = subscriptions)
                 }
                 "关于" -> {
-                    Text("HentaiPark", style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Serif)
+                    Text("HentaiPark·D", style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Serif)
                     Text(
-                        prefs.tr("可插拔的多站点漫画、图集、视频、小说与游戏客户端。内容来自第三方站点，仅限成年人在合法地区使用。"),
+                        prefs.tr("HentaiPark·D 是基于开源 Hentai-Park 的第三方增强客户端，提供分作用域站点管理、阅读体验优化与独立 Fork 更新渠道，支持多站点漫画、图集、视频、小说与游戏内容浏览。所有内容均由第三方站点提供，请确认已成年并遵守当地法律法规后使用。"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -274,7 +274,7 @@ internal fun SettingsPage(prefs: ReaderPreferences, section: String, appUpdateCh
                             },
                         )
                     }
-                    appUpdateCheck.checkedVersion?.let { Text("HentaiPark v$it") }
+                    appUpdateCheck.checkedVersion?.let { Text("HentaiPark·D v$it") }
                     val checking = appUpdateCheck.loading
                     FilledTonalButton(enabled = appUpdateCheck.canCheck, onClick = appUpdateCheck::check) {
                         if (checking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)

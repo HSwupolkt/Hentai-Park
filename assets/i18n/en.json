@@ -1360,6 +1360,7 @@
   "游戏站点未加载": "The game site isn't loaded",
   "已复制到新的站点；未匹配的进度保留在原收藏中": "Copied to the new site; unmatched progress stays with the original favorite",
   "可插拔的多站点漫画、图集、视频、小说与游戏客户端。内容来自第三方站点，仅限成年人在合法地区使用。": "A pluggable multi-site client for comics, galleries, videos, novels and games. Content comes from third-party sites and is for adults where it is legal.",
+  "HentaiPark·D 是基于开源 Hentai-Park 的第三方增强客户端，提供分作用域站点管理、阅读体验优化与独立 Fork 更新渠道，支持多站点漫画、图集、视频、小说与游戏内容浏览。所有内容均由第三方站点提供，请确认已成年并遵守当地法律法规后使用。": "HentaiPark·D is a third-party enhanced client based on the open-source Hentai-Park project, adding scoped site management, reader refinements and independent fork updates for browsing comics, galleries, videos, novels and games across multiple sites. All content is provided by third-party sites; use only if you are an adult and comply with local laws.",
   "下载失败：HTTP {status}": "Download failed: HTTP {status}",
   "仓库返回 HTTP {status}": "The repository returned HTTP {status}",
   "图片 HTTP {status}": "Image HTTP {status}",
