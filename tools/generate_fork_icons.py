@@ -2,8 +2,8 @@
 """从选定的极简夜读小猫头鹰图（assets/branding/app_icon_source.png）生成 Fork 的 Android 启动图标。
 
 输出：
-- mipmap-{mdpi..xxxhdpi}/ic_launcher.png            传统方形图标（API 24–25 回退）
-- mipmap-{mdpi..xxxhdpi}/ic_launcher_foreground.png 自适应图标前景层（透明底，左下探出并向外延伸，裁切不露直边）
+- mipmap-{mdpi..xxxhdpi}/ic_launcher.png            传统方形图标（API 24–25 回退），直接使用选定原图
+- mipmap-{mdpi..xxxhdpi}/ic_launcher_foreground.png 自适应图标前景层：原图等比缩放到 108dp 画布的中央 72dp 可见区，不拉伸、不改动图形
 - mipmap-{mdpi..xxxhdpi}/ic_launcher_mono.png       主题单色图标层（白色 alpha 蒙版：身体与瞳孔保留，眼睛/喙/书镂空）
 - assets/branding/app_icon.png                      1024 像素品牌图标
 
@@ -24,12 +24,11 @@ BACKGROUND = (103, 163, 214)  # #67A3D6 天蓝背景
 OWL = (79, 50, 73)            # #4F3249 深茄紫
 ACCENT = (242, 194, 101)      # #F2C265 柔金黄
 
-# 自适应图标 108dp 画布上的排版（单位 dp / 源像素）：角色包围盒 65.4×66dp 居中安全区。
-SCALE = 0.0528
-OFFSET_X = 21.3
-OFFSET_Y = 5.9
+# 自适应图标 108dp 画布，Android 实际可见区是中央 72dp（外层 18dp 为出血）。
+# 把 1536 原图等比缩放到 72dp 正方形放在 (18dp, 18dp)：可见区域所见即原图本身，无拉伸、无补边。
 MASTER = 1536
-EXTEND = 432  # 向左、向下各延伸的源像素，保证各厂商遮罩裁切处不露直线切边
+VISIBLE_DP = 72
+INSET_DP = 18
 
 
 def classify():
@@ -44,33 +43,13 @@ def classify():
     return labels
 
 
-def layer_rgba(mask, color):
-    rgba = np.zeros((MASTER, MASTER, 4), np.uint8)
-    rgba[:, :, 0], rgba[:, :, 1], rgba[:, :, 2] = color
-    rgba[:, :, 3] = np.where(mask, 255, 0)
-    return rgba
-
-
-def extended_canvas(rgba):
-    """向左与向下用边缘像素延展（源像素空间），避免直切边进入图标遮罩范围。"""
-    h, w = rgba.shape[:2]
-    ext = np.zeros((h + EXTEND, w + EXTEND, 4), np.uint8)
-    ext[:h, EXTEND:EXTEND + w] = rgba
-    ext[:h, :EXTEND] = np.repeat(ext[:h, EXTEND:EXTEND + 1], EXTEND, axis=1)
-    ext[h:, :] = np.repeat(ext[h - 1:h, :], EXTEND, axis=0)
-    return ext
-
-
-def master_canvas(ext_rgba):
-    px_per_dp = MASTER / 108.0
-    factor = SCALE * px_per_dp
-    ew = round(ext_rgba.shape[1] * factor)
-    eh = round(ext_rgba.shape[0] * factor)
-    scaled = Image.fromarray(ext_rgba, "RGBA").resize((ew, eh), Image.Resampling.LANCZOS)
+def master_canvas(art_rgba):
+    """画布 108dp（1536px）：把 72dp 原图（1024px）等比放在中央 (18dp, 18dp)，其余透明。"""
+    side = round(MASTER * VISIBLE_DP / 108)
+    inset = round(MASTER * INSET_DP / 108)
+    scaled = Image.fromarray(art_rgba, "RGBA").resize((side, side), Image.Resampling.LANCZOS)
     canvas = Image.new("RGBA", (MASTER, MASTER), (0, 0, 0, 0))
-    x = round(OFFSET_X * px_per_dp - EXTEND * factor)
-    y = round(OFFSET_Y * px_per_dp)
-    canvas.alpha_composite(scaled, (x, y))
+    canvas.alpha_composite(scaled, (inset, inset))
     return canvas
 
 
@@ -84,28 +63,25 @@ def save_densities(master, name, folder=None):
 
 
 def main():
-    labels = classify()
-    owl_mask = labels == 1
-    accent_mask = labels == 2
-    # 原图左缘在耳下有一小段内凹（切边不连续），补成连续的身体左缘，向左延伸时不产生横向缝隙。
-    left_bleed = np.zeros((MASTER, MASTER), bool)
-    left_bleed[300:1100, 0:44] = True
-    character = owl_mask | accent_mask | left_bleed
-
-    fg_rgba = np.zeros((MASTER, MASTER, 4), np.uint8)
-    fg_rgba[character] = (*OWL, 255)
-    fg_rgba[accent_mask] = (*ACCENT, 255)
-    fg_master = master_canvas(extended_canvas(fg_rgba))
-    save_densities(fg_master, "ic_launcher_foreground")
-
-    mono_rgba = layer_rgba(owl_mask | left_bleed, (255, 255, 255))
-    mono_master = master_canvas(extended_canvas(mono_rgba))
-    save_densities(mono_master, "ic_launcher_mono")
-
-    # 传统方形图标与品牌图直接使用选定候选原图。
     source = Image.open(SRC).convert("RGB")
     if source.size != (MASTER, MASTER):
         source = source.resize((MASTER, MASTER), Image.Resampling.LANCZOS)
+    labels = classify()
+
+    # 前景层：原始图像像素直接等比缩放进中央 72dp 可见区，不重绘、不拉伸、不补边。
+    fg_rgba = np.zeros((MASTER, MASTER, 4), np.uint8)
+    fg_rgba[:, :, :3] = np.asarray(source)
+    fg_rgba[:, :, 3] = 255
+    fg_master = master_canvas(fg_rgba)
+    save_densities(fg_master, "ic_launcher_foreground")
+
+    mono = np.zeros((MASTER, MASTER, 4), np.uint8)
+    mono[:, :, 0], mono[:, :, 1], mono[:, :, 2] = 255, 255, 255
+    mono[:, :, 3] = np.where(labels == 1, 255, 0).astype(np.uint8)
+    mono_master = master_canvas(mono)
+    save_densities(mono_master, "ic_launcher_mono")
+
+    # 传统方形图标与品牌图直接使用选定候选原图。
     for density, size in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
         source.resize((size, size), Image.Resampling.LANCZOS).save(RES / f"mipmap-{density}" / "ic_launcher.png")
     source.resize((1024, 1024), Image.Resampling.LANCZOS).save(ROOT / "assets/branding/app_icon.png")
