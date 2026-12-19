@@ -35,14 +35,14 @@ class LiveCaptureService:Service(){
         }
         if(intent.action!=START || source.isBlank() || work.isBlank()){if(requests.isEmpty())stopSelf(startId);return START_NOT_STICKY}
         if(key in requests)return START_NOT_STICKY
-        val text=intent.getStringExtra("notice").orEmpty().ifBlank{"HentaiPark"}
+        val text=intent.getStringExtra("notice").orEmpty().ifBlank{"HentaiPark·D"}
         val manager=getSystemService(NotificationManager::class.java)
         if(Build.VERSION.SDK_INT>=26)manager.createNotificationChannel(NotificationChannel(CHANNEL,text,NotificationManager.IMPORTANCE_LOW))
         @Suppress("DEPRECATION")
         val builder=if(Build.VERSION.SDK_INT>=26)Notification.Builder(this,CHANNEL) else Notification.Builder(this)
         val open=PendingIntent.getActivity(this,NOTIFICATION,Intent(this,MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val note=builder.setSmallIcon(android.R.drawable.ic_menu_save).setContentTitle("HentaiPark").setContentText(text)
+        val note=builder.setSmallIcon(android.R.drawable.ic_menu_save).setContentTitle("HentaiPark·D").setContentText(text)
             .setContentIntent(open).setOngoing(true).setVisibility(Notification.VISIBILITY_SECRET).build()
         try{
             if(Build.VERSION.SDK_INT>=29)startForeground(NOTIFICATION,note,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(NOTIFICATION,note)

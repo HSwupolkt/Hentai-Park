@@ -37,7 +37,7 @@ Maintainer: HentaiPark contributors
 Section: graphics
 Priority: optional
 Depends: libc6 (>= 2.43), libgtk-4-1 (>= 4.12), libwebkitgtk-6.0-4, libgstreamer1.0-0, gstreamer1.0-gtk4, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav, gstreamer1.0-pulseaudio, ca-certificates
-Description: Native GTK client for HentaiPark
+Description: Native GTK client for HentaiPark·D
  Browse source plugins and manage a local library.
 EOF
 deb="$out/hentai-park_${version}_${arch}.deb"

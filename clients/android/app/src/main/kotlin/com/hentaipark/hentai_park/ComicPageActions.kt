@@ -47,6 +47,6 @@ internal fun exportReaderPage(context: Context, original: File, work: String, in
         }
     }
     saveToGallery(context, MediaExport(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-        Environment.DIRECTORY_PICTURES + "/HentaiPark", name, mime, extension)) { original.inputStream() }
+        Environment.DIRECTORY_PICTURES + "/HentaiPark·D", name, mime, extension)) { original.inputStream() }
     return null
 }

@@ -263,7 +263,7 @@ struct ParkApp: App {
         busy = true
         defer { busy = false }
         do {
-            if try await authenticateOwner(reason: "验证身份以解锁 HentaiPark") { protection.authenticated() }
+            if try await authenticateOwner(reason: "验证身份以解锁 HentaiPark·D") { protection.authenticated() }
             else { failed = true }
         } catch let error as LAError where error.code == .userCancel || error.code == .systemCancel || error.code == .appCancel {
             return
@@ -304,7 +304,7 @@ struct ParkApp: App {
                     }.padding()
                 } else if access.locked {
                     VStack {
-                        Text(access.tr("HentaiPark 已锁定"))
+                        Text(access.tr("HentaiPark·D 已锁定"))
                         Button(access.tr(access.failed ? "重试" : "解锁")) { Task { await access.unlock() } }.disabled(access.busy)
                     }
                     .onAppear { tryAutomaticUnlock() }

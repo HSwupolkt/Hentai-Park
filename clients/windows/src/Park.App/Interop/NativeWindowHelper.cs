@@ -29,7 +29,7 @@ public static partial class NativeWindowHelper
     internal static void ShowStartupError(string message, bool rightToLeft)
     {
         const uint iconError = 0x10, right = 0x80000, rtlReading = 0x100000;
-        MessageBoxW(0, message, "HentaiPark", iconError | (rightToLeft ? right | rtlReading : 0u));
+        MessageBoxW(0, message, "HentaiPark·D", iconError | (rightToLeft ? right | rtlReading : 0u));
     }
 
     public static AppWindow GetAppWindow(Window window)

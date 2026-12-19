@@ -71,7 +71,7 @@ internal fun HomeBar(
     val measure = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelLarge
     val subscriptions = prefs.tr("订阅")
-    val brandWidth = with(density) { measure.measure("HentaiPark", labelStyle).size.width.toDp() } + 16.dp
+    val brandWidth = with(density) { measure.measure("HentaiPark·D", labelStyle).size.width.toDp() } + 16.dp
     val subscriptionWidth = with(density) { measure.measure(subscriptions, labelStyle).size.width.toDp() } + 40.dp
 
     BoxWithConstraints(
@@ -96,7 +96,7 @@ internal fun HomeBar(
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(
-                    text = "HentaiPark",
+                    text = "HentaiPark·D",
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     softWrap = false,

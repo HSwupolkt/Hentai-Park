@@ -342,7 +342,7 @@ pub fn pdf_volumes(
             .count(count as i32);
         pdf.document_info(Ref::new(3))
             .title(TextStr(&format!("{title}{suffix}")))
-            .creator(TextStr("HentaiPark"));
+            .creator(TextStr("HentaiPark·D"));
         for (i, page) in pages[range.clone()].iter().enumerate() {
             check()?;
             embed(&mut pdf, 4 + 4 * i as i32, page)?;

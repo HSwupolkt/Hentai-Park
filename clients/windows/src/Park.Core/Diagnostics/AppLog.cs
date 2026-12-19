@@ -447,7 +447,7 @@ public sealed class AppLog
     public string ExportReport(bool redacted, bool hasProxy, IReadOnlyDictionary<string, string> pluginVersions)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"HentaiPark Windows v{PublicContract.AppVersion}+{PublicContract.BuildNumber}");
+        sb.AppendLine($"HentaiPark·D Windows v{PublicContract.AppVersion}+{PublicContract.BuildNumber}");
         sb.AppendLine($"ProxyConfigured: {hasProxy}");
         if (!redacted)
         {

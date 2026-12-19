@@ -727,7 +727,7 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                             ParkBarTitle(prefs.tr(rootLabels[tab]))
                             if (tab == 3) {
                                 Text(
-                                    text = "HentaiPark",
+                                    text = "HentaiPark·D",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontFamily = FontFamily.Serif,

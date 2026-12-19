@@ -1522,7 +1522,7 @@ public static partial class LibraryAndSettingsViews
             foreach (var name in names)
             {
                 var file = name[prefix.Length..];
-                choice.Items.Add(file == "LICENSE" ? "HentaiPark · AGPL-3.0-only" : file);
+                choice.Items.Add(file == "LICENSE" ? "HentaiPark·D · AGPL-3.0-only" : file);
             }
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(choice, L.Tr("开源许可证"));
             choice.SelectionChanged += (_, _) =>
@@ -1544,7 +1544,7 @@ public static partial class LibraryAndSettingsViews
             };
             await dialog.ShowAsync();
         };
-        body.Children.Add(ParkKit.RowGroupCard($"HentaiPark Windows v{PublicContract.AppVersion}+{PublicContract.BuildNumber} · AGPL-3.0-only",
+        body.Children.Add(ParkKit.RowGroupCard($"HentaiPark·D Windows v{PublicContract.AppVersion}+{PublicContract.BuildNumber} · AGPL-3.0-only",
         [
             licenses,
             debugMode,

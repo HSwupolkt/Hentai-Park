@@ -115,7 +115,7 @@ public sealed class MainWindow : Window
     public MainWindow(WorkItem? standaloneWork = null)
     {
         _standaloneWork = standaloneWork;
-        Title = "HentaiPark";
+        Title = "HentaiPark·D";
 
         _systemTheme = Microsoft.UI.System.ThemeSettings.CreateForWindowId(AppWindow.Id);
         ParkTheme.HighContrast = _systemTheme.HighContrast;
@@ -308,7 +308,7 @@ public sealed class MainWindow : Window
         });
         brandRow.Children.Add(new TextBlock
         {
-            Text = "HentaiPark",
+            Text = "HentaiPark·D",
             FontFamily = ParkTheme.SerifFont,
             FontSize = 16,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
@@ -685,7 +685,7 @@ public sealed class MainWindow : Window
             card.Children.Clear();
             card.Children.Add(ParkKit.SerifHeader(stage switch
             {
-                0 => "HentaiPark",
+                0 => "HentaiPark·D",
                 1 => L.Tr("隐私偏好"),
                 _ => L.Tr("感兴趣的分类"),
             }, 28));
@@ -797,7 +797,7 @@ public sealed class MainWindow : Window
         });
         panel.Children.Add(new TextBlock
         {
-            Text = L.Tr("HentaiPark 已锁定"),
+            Text = L.Tr("HentaiPark·D 已锁定"),
             FontFamily = ParkTheme.SerifFont,
             FontSize = 24,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
@@ -911,7 +911,7 @@ public sealed class MainWindow : Window
         _unlockPromptOpen = true;
         try
         {
-            if (await NativeWindowHelper.AuthenticateWindowsHelloAsync(this, L.Tr("验证身份以解锁 HentaiPark")) && OpenWindows.Contains(this))
+            if (await NativeWindowHelper.AuthenticateWindowsHelloAsync(this, L.Tr("验证身份以解锁 HentaiPark·D")) && OpenWindows.Contains(this))
                 SetLocked(false);
         }
         finally { _unlockPromptOpen = false; }

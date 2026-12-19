@@ -130,7 +130,7 @@ class VoicePlaybackService : Service() {
         val pending = PendingIntent.getActivity(this, NOTIFICATION_ID, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this))
             .setSmallIcon(R.drawable.ic_launcher_fg)
-            .setContentTitle("HentaiPark")
+            .setContentTitle("HentaiPark·D")
             .setContentText(notificationText)
             .setContentIntent(pending)
             .setCategory(Notification.CATEGORY_TRANSPORT)
@@ -183,7 +183,7 @@ class VoicePlaybackService : Service() {
         private var current: VoicePlaybackService? = null
         private var launching = false
         private var stopping = false
-        private var notificationText = "HentaiPark"
+        private var notificationText = "HentaiPark·D"
         private var playLabel = ""
         private var pauseLabel = ""
 

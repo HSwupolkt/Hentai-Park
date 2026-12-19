@@ -261,7 +261,7 @@ fn onboarding(application: gtk::Application, window: gtk::ApplicationWindow, sta
     body.set_valign(gtk::Align::Center);
     body.set_margin_start(32);
     body.set_margin_end(32);
-    let title = gtk::Label::new(Some("HentaiPark"));
+    let title = gtk::Label::new(Some("HentaiPark·D"));
     title.add_css_class("title-1");
     let message = gtk::Label::new(Some(&state.tr("这里的内容来自第三方站点，可能包含成人内容。继续前请确认：你已年满 18 周岁（或所在地区的法定成年年龄），并且在你所在的地区浏览此类内容是合法的。")));
     message.set_wrap(true);
@@ -300,7 +300,7 @@ fn onboarding(application: gtk::Application, window: gtk::ApplicationWindow, sta
 
 pub fn run() -> glib::ExitCode {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--version")) {
-        println!("HentaiPark {}", env!("CARGO_PKG_VERSION"));
+        println!("HentaiPark·D {}", env!("CARGO_PKG_VERSION"));
         return glib::ExitCode::SUCCESS;
     }
     let application = gtk::Application::builder()
@@ -314,7 +314,7 @@ pub fn run() -> glib::ExitCode {
         }
         let window = gtk::ApplicationWindow::builder()
             .application(application)
-            .title("HentaiPark")
+            .title("HentaiPark·D")
             .default_width(650)
             .default_height(450)
             .build();

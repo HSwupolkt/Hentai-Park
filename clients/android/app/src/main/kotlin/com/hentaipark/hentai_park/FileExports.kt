@@ -44,7 +44,7 @@ internal fun videoExport(name: String, extension: String): MediaExport? {
         mime.startsWith("audio/") -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to Environment.DIRECTORY_MUSIC
         else -> return null
     }
-    return MediaExport(collection, "$directory/HentaiPark", name, mime, extension)
+    return MediaExport(collection, "$directory/HentaiPark·D", name, mime, extension)
 }
 
 /** 复制一份到媒体库；Android 10 起免权限，旧系统写公共目录后登记。 */

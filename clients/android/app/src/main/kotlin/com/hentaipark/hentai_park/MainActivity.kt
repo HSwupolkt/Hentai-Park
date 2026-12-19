@@ -684,7 +684,7 @@ class MainActivity : ComponentActivity() {
     private fun promptUnlock(prefs: ReaderPreferences) {
         if (authPending || !resumed) return
         val intent = getSystemService(KeyguardManager::class.java)
-            .createConfirmDeviceCredentialIntent(prefs.tr("验证身份以解锁 HentaiPark"), null) ?: return
+            .createConfirmDeviceCredentialIntent(prefs.tr("验证身份以解锁 HentaiPark·D"), null) ?: return
         authPending = true
         auth.launch(intent)
     }
@@ -825,7 +825,7 @@ class MainActivity : ComponentActivity() {
                             var failed by remember { mutableStateOf(false) }
                             var saving by remember { mutableStateOf(false) }
                             val actions = rememberCoroutineScope()
-                            OnboardingFrame(prefs,if (prefs.fullOnboarding) 0 else null, "HentaiPark",
+                            OnboardingFrame(prefs,if (prefs.fullOnboarding) 0 else null, "HentaiPark·D",
                                 prefs.tr("这里的内容来自第三方站点，可能包含成人内容。继续前请确认：你已年满 18 周岁（或所在地区的法定成年年龄），并且在你所在的地区浏览此类内容是合法的。"),
                                 actions = {
                                     OnboardingSecondary(prefs.tr("退出")) { finish() }
@@ -853,7 +853,7 @@ class MainActivity : ComponentActivity() {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                                    Text(prefs.tr("HentaiPark 已锁定"), style = MaterialTheme.typography.headlineSmall,
+                                    Text(prefs.tr("HentaiPark·D 已锁定"), style = MaterialTheme.typography.headlineSmall,
                                         fontFamily = androidx.compose.ui.text.font.FontFamily.Serif)
                                     Button(onClick = { promptUnlock(prefs) }) { Text(prefs.tr("解锁")) }
                                 }

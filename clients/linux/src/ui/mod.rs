@@ -222,7 +222,7 @@ pub fn open(application: &gtk::Application, state: Rc<App>) {
                 .unwrap_or(740)
                 .clamp(300, 4320) as i32,
         )
-        .title("HentaiPark")
+        .title("HentaiPark·D")
         .build();
     if state.geometry["maximized"] == true {
         window.maximize();
