@@ -138,7 +138,7 @@ class BackupService {
       throw FormatException(tr('不是有效的备份文件'));
     }
     if (data is! Map || data['format'] != format) {
-      throw FormatException(tr('不是 HentaiPark 备份文件'));
+      throw FormatException(tr('不是 HentaiPark·D 备份文件'));
     }
     if (data['version'] is! int || data['version'] < 1) {
       throw const FormatException('备份数据无效');

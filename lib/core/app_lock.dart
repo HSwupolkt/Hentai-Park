@@ -39,7 +39,7 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<bool> authenticate({String reason = '验证身份以解锁 HentaiPark'}) async {
+  Future<bool> authenticate({String reason = '验证身份以解锁 HentaiPark·D'}) async {
     if (_authenticating) return false;
     _authenticating = true;
     await PlatformBridge.setAuthenticating(true);

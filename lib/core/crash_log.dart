@@ -159,7 +159,7 @@ class CrashLog {
       ..sort((a, b) => b.time.compareTo(a.time));
     if (earlier.length > 30) omitted += earlier.length - 30;
     final b = StringBuffer()
-      ..writeln('HentaiPark 诊断日志')
+      ..writeln('HentaiPark·D 诊断日志')
       ..writeln('时间：${DateTime.now().toIso8601String()}')
       ..writeln('模式：${mode == LogMode.full ? '完整' : '脱敏'}')
       ..writeln(

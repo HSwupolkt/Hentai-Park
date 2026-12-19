@@ -174,7 +174,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   Widget _age(BuildContext context) => _frame(
     context,
-    title: 'HentaiPark',
+    title: 'HentaiPark·D',
     message: tr(
       '这里的内容来自第三方站点，可能包含成人内容。继续前请确认：你已年满 18 周岁（或所在地区的法定成年年龄），并且在你所在的地区浏览此类内容是合法的。',
     ),

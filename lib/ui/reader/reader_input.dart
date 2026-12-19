@@ -160,7 +160,7 @@ mixin _ReaderInput on _ReaderBase, _ReaderNavigation {
           if (mounted) context.toast(tr('需要相册权限才能保存图片'));
           return;
         }
-        await Gal.putImageBytes(bytes, album: 'HentaiPark', name: name);
+        await Gal.putImageBytes(bytes, album: 'HentaiPark·D', name: name);
         if (mounted) context.toast(tr('已保存到相册'));
       } else {
         final file = File(p.join(AppPaths.cache.path, '$name.$ext'));

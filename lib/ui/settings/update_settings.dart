@@ -39,7 +39,7 @@ class UpdateSettings extends StatelessWidget {
           if (updater.lastResult?.currentVersion != null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Text('HentaiPark v${updater.lastResult!.currentVersion}'),
+              child: Text('HentaiPark·D v${updater.lastResult!.currentVersion}'),
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),

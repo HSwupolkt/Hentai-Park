@@ -59,7 +59,7 @@ Future<void> _start() async {
       'OpenCC',
     ], await rootBundle.loadString('docs/licenses/opencc.txt'));
     yield LicenseEntryWithLineBreaks([
-      'HentaiPark (AGPL-3.0-only)',
+      'HentaiPark·D (AGPL-3.0-only)',
     ], await rootBundle.loadString('LICENSE'));
     yield LicenseEntryWithLineBreaks([
       'Telegram source dependencies',
@@ -202,7 +202,7 @@ class ParkApp extends StatelessWidget {
         final accent = Color(settings.seedColor);
         return MaterialApp(
           navigatorObservers: [Nav.routeObserver],
-          title: 'HentaiPark',
+          title: 'HentaiPark·D',
           locale: settings.locale,
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: AppLocalizations.delegates,

@@ -583,7 +583,7 @@ public sealed class MainWindow : Window
         });
         panel.Children.Add(new TextBlock
         {
-            Text = L.Tr("HentaiPark 已锁定"),
+            Text = L.Tr("HentaiPark·D 已锁定"),
             FontFamily = ParkTheme.SerifFont,
             FontSize = 24,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
@@ -593,7 +593,7 @@ public sealed class MainWindow : Window
 
         var unlockBtn = ParkKit.PrimaryButton(L.Tr("Windows Hello 解锁"), "\uE928", async () =>
         {
-            if (await NativeWindowHelper.AuthenticateWindowsHelloAsync(L.Tr("验证身份以解锁 HentaiPark")))
+            if (await NativeWindowHelper.AuthenticateWindowsHelloAsync(L.Tr("验证身份以解锁 HentaiPark·D")))
             {
                 _locked = false;
                 _deactivatedSince = null;

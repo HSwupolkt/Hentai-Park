@@ -252,7 +252,7 @@ public sealed class BackupService
         }
 
         if (node is not JsonObject obj || obj["format"]?.GetValue<string>() != Format)
-            throw new FormatException(L.Tr("不是 HentaiPark 备份文件"));
+            throw new FormatException(L.Tr("不是 HentaiPark·D 备份文件"));
 
         if (obj["version"] is not JsonValue verVal || !verVal.TryGetValue<int>(out var ver) || ver < 1)
             throw new FormatException("备份数据无效");

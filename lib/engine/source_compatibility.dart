@@ -26,7 +26,7 @@ abstract final class SourceCompatibility {
     if (!supports(current, minimum as String)) {
       throw SourceError(
         'UNSUPPORTED',
-        '此插件需要 HentaiPark {version} 或更高版本',
+        '此插件需要 HentaiPark·D {version} 或更高版本',
         params: {'version': minimum},
       );
     }

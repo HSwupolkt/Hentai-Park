@@ -23,7 +23,7 @@ class DownloadService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var count = 0
     private var progress: Double? = null
-    private var title = "HentaiPark"
+    private var title = "HentaiPark·D"
     private var text = ""
     private val idleStop = Runnable { if (count == 0) stopDownloads() }
 
@@ -36,7 +36,7 @@ class DownloadService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
-            title = intent?.getStringExtra("title") ?: "HentaiPark"
+            title = intent?.getStringExtra("title") ?: "HentaiPark·D"
             text = intent?.getStringExtra("text") ?: ""
             count = intent?.getIntExtra("count", 0) ?: 0
             val notification = notification(title, text)

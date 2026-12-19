@@ -201,7 +201,7 @@ class _HomePageState extends State<HomePage> {
       return size;
     }
 
-    final logoSize = measure('HentaiPark', logoStyle);
+    final logoSize = measure('HentaiPark·D', logoStyle);
     final actionHeight =
         (measure(tr('排行'), context.text.labelMedium).height + Gap.m * 2).clamp(
           48.0,
@@ -234,7 +234,7 @@ class _HomePageState extends State<HomePage> {
           child: Align(
             alignment: AlignmentDirectional.centerStart,
             widthFactor: 1,
-            child: Text('HentaiPark', style: logoStyle, softWrap: false),
+            child: Text('HentaiPark·D', style: logoStyle, softWrap: false),
           ),
         ),
       ),

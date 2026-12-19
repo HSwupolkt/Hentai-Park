@@ -110,7 +110,7 @@ Future<bool> showAppUpdatePrompt(
       },
       children: [
         _UpdateItem(
-          name: 'HentaiPark',
+          name: 'HentaiPark·D',
           currentVersion: result.currentVersion ?? '',
           latestVersion: release.version,
         ),

@@ -176,7 +176,7 @@ class ComicPdf {
     String title,
   ) async {
     final document = PdfDocument();
-    PdfInfo(document, title: title, creator: 'HentaiPark');
+    PdfInfo(document, title: title, creator: 'HentaiPark·D');
     for (final entry in pages) {
       final bytes = await File(entry.path).readAsBytes();
       final image = entry.jpeg
