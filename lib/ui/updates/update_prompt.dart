@@ -258,7 +258,7 @@ class _AppDownloadDialogState extends State<_AppDownloadDialog> {
       setState(() => _installing = true);
       final launched = await widget.installer.install(
         _file!,
-        widget.release.version,
+        packageVersionOf(widget.release.version),
       );
       _handedToInstaller = launched;
       if (!mounted || token.isCancelled) return;
