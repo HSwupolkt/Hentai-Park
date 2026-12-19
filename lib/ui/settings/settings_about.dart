@@ -26,10 +26,10 @@ List<Widget> aboutSettings(BuildContext context) => [
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('HentaiPark', style: ParkText.serif(context.text.headlineSmall)),
+        Text('HentaiPark·D', style: ParkText.serif(context.text.headlineSmall)),
         const SizedBox(height: Gap.xs),
         Text(
-          tr('可插拔的多站点漫画、图集、视频、小说与游戏客户端。内容来自第三方站点，仅限成年人在合法地区使用。'),
+          tr('HentaiPark·D 是基于开源 Hentai-Park 的第三方增强客户端，提供分作用域站点管理、阅读体验优化与独立 Fork 更新渠道，支持多站点漫画、图集、视频、小说与游戏内容浏览。所有内容均由第三方站点提供，请确认已成年并遵守当地法律法规后使用。'),
           style: context.text.bodyMedium?.copyWith(
             color: context.colors.onSurfaceVariant,
           ),
@@ -56,7 +56,7 @@ List<Widget> aboutSettings(BuildContext context) => [
         subtitle: 'AGPL-3.0-only',
         trailing: const Icon(Icons.chevron_right_rounded),
         onTap: () =>
-            showLicensePage(context: context, applicationName: 'HentaiPark'),
+            showLicensePage(context: context, applicationName: 'HentaiPark·D'),
       ),
     ],
   ),
