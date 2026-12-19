@@ -47,7 +47,11 @@ internal fun ClientUpdates(prefs:ReaderPreferences,manual:Int,check:AppUpdateChe
         lifecycle.addObserver(observer)
         onDispose{lifecycle.removeObserver(observer)}
     }
-    val current=remember{context.packageManager.getPackageInfo(context.packageName,0).versionName.orEmpty()}
+    val current=remember{
+        val info=context.packageManager.getPackageInfo(context.packageName,0)
+        val build=(if (Build.VERSION.SDK_INT>=28) info.longVersionCode else info.versionCode.toLong()) % 1000
+        "${info.versionName.orEmpty()}+$build"
+    }
     val scope=rememberCoroutineScope()
     var release by remember{mutableStateOf<AppRelease?>(null)}
     var pending by remember{mutableStateOf(emptyList<PluginChange>())}
@@ -178,7 +182,7 @@ private fun ReleaseDialog(release:AppRelease,current:String,prefs:ReaderPreferen
     var savingReminder by remember(release) { mutableStateOf(false) }
     fun install(path:String){
         try {
-            if (installer.install(path,version.substringBefore('+'))) {
+            if (installer.install(path,version.substringBefore('-').substringBefore('+'))) {
                 pendingFile.set(null)
                 dismiss()
             } else message="需要安装权限"
